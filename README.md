@@ -23,6 +23,7 @@ Saat development, macOS bisa meminta izin Keychain lagi setelah kode Rust beruba
 | Tombol | Aksi |
 |---|---|
 | `Cmd+Enter` | Jalankan statement di posisi kursor |
+| `Cmd+E` | Lihat rencana statement di posisi kursor |
 | `Cmd+.` | Batalkan query |
 | `Cmd+T` | Console baru |
 | `Cmd+W` | Tutup console |
