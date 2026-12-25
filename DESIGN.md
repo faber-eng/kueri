@@ -90,6 +90,7 @@ Phosphor, regular, 16px. Satu arti memakai satu ikon di seluruh aplikasi. Tombol
 | `TerminalWindow` | Console, output | `Copy` | Salin |
 | `FileSql` | DDL | `MagnifyingGlass` | Cari apa saja |
 | `TreeStructure` | Rencana query | `Timer` | Ukur waktu |
+| `FileCsv` | Import CSV | `FolderOpen` | Pilih file |
 
 ## Ukuran dan bentuk
 

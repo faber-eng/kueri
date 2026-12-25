@@ -111,7 +111,7 @@ Prinsip:
 - [x] Navigasi foreign key dari baris ke data terkait, dua arah (`Cmd+B` atau `Cmd`+klik)
 - [x] Lihat DDL tabel dan view
 - [x] Visualisasi `EXPLAIN` (`Cmd+E`), dengan pilihan menjalankan query untuk mengukur waktunya
-- [ ] Import CSV
+- [x] Import CSV ke tabel, dengan pasangan kolom yang bisa diatur
 - [ ] ERD
 
 ## Requirement teknis
@@ -162,6 +162,9 @@ Prinsip:
 - **Pencarian membaca tabel dari koneksi yang sedang dipakai saja**, supaya tidak membuka koneksi ke server lain tanpa diminta.
 - **Mengukur rencana hanya untuk query yang membaca data**, karena `EXPLAIN ANALYZE` benar-benar menjalankan query-nya. Backend yang menolaknya, bukan hanya UI.
 - **Rencana MySQL dibaca dari `FORMAT=TREE`**, yang butuh MySQL 8.0.16 ke atas. Porsi tiap langkah dihitung Kueri dari selisih dengan langkah di bawahnya.
+- **Import CSV masuk semua atau tidak sama sekali**: seluruh file dalam satu transaksi, 100 baris per `INSERT`. File dibaca bertahap supaya file besar tidak memenuhi memori.
+- **Sel kosong tanpa kutip bisa dijadikan `NULL`, sedangkan `""` selalu teks kosong.** Aturannya sama dengan export, jadi hasil export bisa di-import lagi tanpa berubah.
+- **Data editor dan import di MySQL selalu memakai mode strict**, supaya nilai yang tidak muat ditolak dan tidak dipotong diam-diam.
 - **Riwayat mencatat query dari console saja**, termasuk yang gagal dan dibatalkan. Query yang sama cukup muncul sekali, dan tiap koneksi menyimpan 2.000 query terakhir.
 - **Query yang sepertinya berisi password tidak masuk riwayat**, misalnya `CREATE USER ... PASSWORD`. Begitu juga query yang lebih panjang dari 100.000 karakter.
 - **Posisi error di MySQL ditebak dari pesannya**, karena server tidak mengirim posisi. Kalau ada lebih dari satu kemungkinan, tidak ada yang ditandai.

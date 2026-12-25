@@ -1,5 +1,5 @@
 use super::sql::{is_plain_read, transaction_change};
-use super::{BATCH, busy, check_single_row, failed_change, missing, read_ca};
+use super::{BATCH, busy, check_single_row, missing, read_ca};
 use crate::error::{AppError, ErrorKind};
 use crate::model::*;
 use mysql_async::consts::{ColumnFlags, ColumnType, StatusFlags};
@@ -401,20 +401,29 @@ impl MysqlSession {
         result.map_err(|error| AppError::from_mysql(error, sql))
     }
 
-    pub async fn apply(&self, changes: &[Change]) -> Result<(), AppError> {
+    /// `explain` melengkapi error dengan statement yang menyebabkannya.
+    pub async fn apply(
+        &self,
+        changes: impl Iterator<Item = Result<Change, AppError>> + Send,
+        explain: fn(AppError, &Change) -> AppError,
+    ) -> Result<(), AppError> {
         let mut conn = self.conn.try_lock().map_err(|_| busy())?;
         // Backslash di dalam string harus dibaca sebagai escape, seperti yang diasumsikan pembuat SQL-nya.
+        // Tanpa mode strict, nilai yang tidak muat dipotong diam-diam alih-alih ditolak.
         for sql in [
-            "SET SESSION sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '')",
+            "SET SESSION sql_mode = CONCAT(REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', ''), ',STRICT_ALL_TABLES')",
             "START TRANSACTION",
         ] {
             conn.query_drop(sql).await.map_err(metadata_error)?;
         }
         let mut result = Ok(());
         for change in changes {
-            result = apply_one(&mut conn, change)
-                .await
-                .map_err(|error| failed_change(error, change));
+            result = match change {
+                Ok(change) => apply_one(&mut conn, &change)
+                    .await
+                    .map_err(|error| explain(error, &change)),
+                Err(error) => Err(error),
+            };
             if result.is_err() {
                 break;
             }

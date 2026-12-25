@@ -799,3 +799,134 @@ async fn pengukuran_bisa_dibatalkan() {
     // Pembatalan yang lama tidak ikut membatalkan pengukuran berikutnya.
     session.explain("SELECT 1", true).await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn import_csv_masuk_semua_atau_tidak_sama_sekali() {
+    use kueri_lib::import::{Empty, Options as Import, Target, import};
+    let session = Arc::new(session().await);
+    run(&session, "DROP TABLE IF EXISTS kueri_tes_import", 1).await;
+    run(&session, "CREATE TABLE kueri_tes_import (id bigint PRIMARY KEY, nama text, harga decimal(12,2) DEFAULT 5)", 1).await;
+    let path = std::env::temp_dir().join("kueri-tes-import-postgres.csv");
+    let column = |name: &str, numeric| ResultColumn {
+        name: name.into(),
+        type_name: "text".into(),
+        numeric,
+    };
+    let options = |empty| Import {
+        delimiter: ',',
+        header: true,
+        empty,
+        insert: "INSERT INTO kueri_tes_import (id, nama, harga) VALUES".into(),
+        engine: Engine::Postgres,
+        // Urutannya di file berbeda dari urutan di tabel.
+        targets: vec![
+            Target {
+                index: 2,
+                column: column("id", true),
+            },
+            Target {
+                index: 0,
+                column: column("nama", false),
+            },
+            Target {
+                index: 1,
+                column: column("harga", true),
+            },
+        ],
+    };
+    let count = async || {
+        run(&session, "SELECT count(*) FROM kueri_tes_import", 1)
+            .await
+            .1[0][0]
+            .clone()
+            .unwrap()
+    };
+
+    // Export lalu import harus menghasilkan isi yang sama persis.
+    std::fs::write(
+        &path,
+        "nama,harga,id\n\"it's \\ \"\"x\"\"\nbaris dua\",1.50,9007199254740993\n,,2\n\"\",7,3\n",
+    )
+    .unwrap();
+    assert_eq!(
+        import(&path, &session, &options(Empty::Null), |_| {})
+            .await
+            .unwrap(),
+        3
+    );
+    let query = "SELECT nama, harga, id FROM kueri_tes_import ORDER BY harga IS NULL, harga";
+    let rows = run(&session, query, 10).await.1;
+    let text = |value: &str| Some(value.to_string());
+    assert_eq!(
+        rows[0],
+        [
+            text("it's \\ \"x\"\nbaris dua"),
+            text("1.50"),
+            text("9007199254740993")
+        ]
+    );
+    assert_eq!(rows[1], [text(""), text("7.00"), text("3")]);
+    assert_eq!(rows[2], [None, None, text("2")]);
+
+    std::fs::write(&path, "nama,harga,id\n,,4\n").unwrap();
+    import(&path, &session, &options(Empty::Default), |_| {})
+        .await
+        .unwrap();
+    assert_eq!(
+        run(
+            &session,
+            "SELECT harga FROM kueri_tes_import WHERE id = 4",
+            1
+        )
+        .await
+        .1[0][0]
+            .as_deref(),
+        Some("5.00")
+    );
+
+    // Baris ke-250 salah: 100 baris pertama yang sudah terkirim ikut dibatalkan.
+    let mut file = String::from("nama,harga,id\n");
+    for id in 1000..1500 {
+        file += &format!("n{id},{},{id}\n", if id == 1248 { "abc" } else { "1" });
+    }
+    std::fs::write(&path, &file).unwrap();
+    let error = import(&path, &session, &options(Empty::Null), |_| {})
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("antara baris 202 dan 301"),
+        "{error:?}"
+    );
+    assert_eq!(count().await, "4");
+
+    // Dibatalkan di tengah jalan.
+    let mut file = String::from("nama,harga,id\n");
+    for id in 1000..400_000 {
+        file += &format!("n{id},1,{id}\n");
+    }
+    std::fs::write(&path, &file).unwrap();
+    let (other, target, all) = (session.clone(), path.clone(), options(Empty::Null));
+    let importing = tokio::spawn(async move { import(&target, &other, &all, |_| {}).await });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    session.cancel().await.unwrap();
+    assert_eq!(
+        importing.await.unwrap().unwrap_err().kind,
+        ErrorKind::Cancelled
+    );
+    assert_eq!(count().await, "4");
+
+    // Dan yang tidak dibatalkan selesai dengan cepat.
+    let started = Instant::now();
+    let total = import(&path, &session, &options(Empty::Null), |_| {})
+        .await
+        .unwrap();
+    println!("{total} baris dalam {:?}", started.elapsed());
+    assert_eq!(count().await, "399004");
+    std::fs::remove_file(&path).unwrap();
+    run(&session, "DROP TABLE kueri_tes_import", 1).await;
+}

@@ -5,6 +5,7 @@ import {
   CaretRight,
   Copy,
   Export,
+  FileCsv,
   FileSql,
   FloppyDisk,
   Funnel,
@@ -255,6 +256,14 @@ export function TableView({ tab }: { tab: TableTab }) {
           disabled={!rows?.length || !!work}
           onClick={() => openDialog({ kind: "export", tabId: id })}
         />
+        {!connection.readOnly && !tab.view && (
+          <IconButton
+            icon={FileCsv}
+            label="Import CSV"
+            disabled={!rows || !!work}
+            onClick={() => openDialog({ kind: "import", tabId: id })}
+          />
+        )}
         <span className="gap" />
         <Pager tab={tab} />
       </div>

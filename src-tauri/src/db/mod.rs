@@ -199,9 +199,30 @@ impl Session {
 
     /// Jalankan semua perubahan dalam satu transaksi. Kalau satu gagal, tidak ada yang tersimpan.
     pub async fn apply(&self, changes: &[Change]) -> Result<(), AppError> {
+        self.apply_all(changes.iter().cloned().map(Ok), failed_change)
+            .await
+    }
+
+    /// Sama seperti `apply`, tapi statement-nya dibuat sambil jalan supaya file besar tidak perlu dimuat
+    /// ke memori. Bisa dihentikan lewat `cancel`.
+    pub async fn insert_all(
+        &self,
+        changes: impl Iterator<Item = Result<Change, AppError>> + Send,
+    ) -> Result<(), AppError> {
+        self.cancelled.store(false, Ordering::Release);
+        // Pembatalan bisa datang di antara dua statement, saat server tidak mengerjakan apa-apa.
+        let changes = changes.map(|change| self.check_cancelled().and(change));
+        self.apply_all(changes, |error, _| error).await
+    }
+
+    async fn apply_all(
+        &self,
+        changes: impl Iterator<Item = Result<Change, AppError>> + Send,
+        explain: fn(AppError, &Change) -> AppError,
+    ) -> Result<(), AppError> {
         match &self.driver {
-            Driver::Postgres(session) => session.apply(changes).await,
-            Driver::Mysql(session) => session.apply(changes).await,
+            Driver::Postgres(session) => session.apply(changes, explain).await,
+            Driver::Mysql(session) => session.apply(changes, explain).await,
         }
     }
 

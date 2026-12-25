@@ -6,9 +6,11 @@ import type {
   Change,
   Connection,
   Console,
+  CsvPreview,
   ExportOptions,
   ForeignKey,
   HistoryEntry,
+  ImportOptions,
   QueryEvent,
   QuerySummary,
   Relation,
@@ -128,6 +130,17 @@ export function exportQuery(
   const onEvent = new Channel<number>();
   onEvent.onmessage = onProgress;
   return invoke<Exported | null>("export_query", { sessionId, name, sql, options, onEvent });
+}
+
+/** Nama file yang dipilih, atau null kalau dibatalkan. Lokasinya hanya diketahui backend. */
+export const chooseCsv = () => invoke<string | null>("choose_csv");
+/** Tanpa delimiter, pemisah kolomnya ditebak dari isi file. */
+export const previewCsv = (delimiter: string | null) => invoke<CsvPreview>("preview_csv", { delimiter });
+/** Hasilnya jumlah baris yang masuk. */
+export function importCsv(sessionId: string, options: ImportOptions, onProgress: (count: number) => void) {
+  const onEvent = new Channel<number>();
+  onEvent.onmessage = onProgress;
+  return invoke<number>("import_csv", { sessionId, options, onEvent });
 }
 
 /** connectionId null berarti dari semua koneksi. */

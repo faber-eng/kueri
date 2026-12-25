@@ -1,6 +1,6 @@
 use super::postgres_ddl;
 use super::sql::{can_use_cursor, is_plain_read, transaction_change};
-use super::{BATCH, CONNECT_TIMEOUT, busy, check_single_row, failed_change, missing, read_ca};
+use super::{BATCH, CONNECT_TIMEOUT, busy, check_single_row, missing, read_ca};
 use crate::error::{AppError, ErrorKind};
 use crate::model::*;
 use futures_util::{StreamExt, TryStreamExt, future::poll_fn};
@@ -320,7 +320,12 @@ impl PostgresSession {
         result.map_err(|error| self.query_error(error, sql))
     }
 
-    pub async fn apply(&self, changes: &[Change]) -> Result<(), AppError> {
+    /// `explain` melengkapi error dengan statement yang menyebabkannya.
+    pub async fn apply(
+        &self,
+        changes: impl Iterator<Item = Result<Change, AppError>> + Send,
+        explain: fn(AppError, &Change) -> AppError,
+    ) -> Result<(), AppError> {
         let _guard = self.acquire()?;
         // Backslash di dalam string harus dibaca apa adanya, seperti yang diasumsikan pembuat SQL-nya.
         let begin = "BEGIN; SET LOCAL standard_conforming_strings = on";
@@ -328,15 +333,20 @@ impl PostgresSession {
             .batch_execute(begin)
             .await
             .map_err(|error| self.query_error(error, ""))?;
-        let result = self.apply_all(changes).await;
+        let result = self.apply_all(changes, explain).await;
         let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
         let ended = self.client.batch_execute(end).await;
         // Commit bisa ditolak, misalnya oleh constraint yang ditunda. Server sudah me-rollback semuanya.
         result.and(ended.map_err(|error| self.query_error(error, "")))
     }
 
-    async fn apply_all(&self, changes: &[Change]) -> Result<(), AppError> {
+    async fn apply_all(
+        &self,
+        changes: impl Iterator<Item = Result<Change, AppError>> + Send,
+        explain: fn(AppError, &Change) -> AppError,
+    ) -> Result<(), AppError> {
         for change in changes {
+            let change = &change?;
             let messages = self.client.simple_query(&change.sql).await;
             messages
                 .map_err(|error| self.query_error(error, &change.sql))
@@ -347,7 +357,7 @@ impl PostgresSession {
                     });
                     check_single_row(change, affected.unwrap_or(0))
                 })
-                .map_err(|error| failed_change(error, change))?;
+                .map_err(|error| explain(error, change))?;
         }
         Ok(())
     }

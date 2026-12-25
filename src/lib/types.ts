@@ -142,6 +142,25 @@ export interface HistoryEntry {
 
 export type ExportFormat = "csv" | "json" | "sql";
 
+/** Beberapa baris pertama file, termasuk judulnya. null berarti selnya kosong. */
+export interface CsvPreview {
+  delimiter: string;
+  rows: Row[];
+}
+
+export type EmptyCell = "null" | "text" | "default";
+
+export interface ImportOptions {
+  delimiter: string;
+  /** Baris pertama berisi nama kolom. */
+  header: boolean;
+  empty: EmptyCell;
+  /** Awal statement sampai kata VALUES. Urutan kolomnya sama dengan targets. */
+  insert: string;
+  engine: Engine;
+  targets: { index: number; column: ResultColumn }[];
+}
+
 export interface ExportOptions {
   format: ExportFormat;
   /** Pemisah kolom di CSV. */

@@ -3,6 +3,7 @@
 use crate::db::{Access, Session};
 use crate::error::AppError;
 use crate::export::{self, Options};
+use crate::import;
 use crate::model::{
     CatalogTable, Change, Connection, Console, ForeignKey, HistoryEntry, QueryEvent, QueryPlan,
     QuerySummary, Relation, ResultColumn, Row, SshAuth, TableDetails, TransactionState,
@@ -29,6 +30,8 @@ pub struct AppState {
     unsubmitted: AtomicBool,
     /// Server SSH yang dipercaya lewat Kueri. File milik OpenSSH hanya dibaca, tidak pernah diubah.
     known_hosts: PathBuf,
+    /// File CSV yang terakhir dipilih untuk import. Path-nya tidak pernah dikirim ke UI.
+    csv: Mutex<Option<PathBuf>>,
 }
 
 impl AppState {
@@ -38,6 +41,7 @@ impl AppState {
             sessions: Mutex::default(),
             unsubmitted: AtomicBool::new(false),
             known_hosts,
+            csv: Mutex::default(),
         }
     }
 
@@ -459,4 +463,59 @@ pub async fn export_query(
     })
     .await?;
     Ok(exported(path, count))
+}
+
+/// Pilih file CSV lewat dialog macOS dan kembalikan namanya. None kalau dibatalkan.
+#[tauri::command]
+pub async fn choose_csv(window: Window, state: State<'_, AppState>) -> Result<Option<String>> {
+    let chosen = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Import CSV")
+        .add_filter("CSV", &["csv", "tsv", "txt"])
+        .blocking_pick_file();
+    let Some(file) = chosen else { return Ok(None) };
+    let path = file
+        .into_path()
+        .map_err(|error| AppError::app(error.to_string()))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.into_owned();
+    *state.csv.lock().unwrap() = Some(path);
+    Ok(Some(name))
+}
+
+impl AppState {
+    fn csv(&self) -> Result<PathBuf> {
+        let path = self.csv.lock().unwrap().clone();
+        path.ok_or_else(|| AppError::app("Pilih file CSV dulu."))
+    }
+}
+
+/// Beberapa baris pertama dari file yang sudah dipilih. Tanpa `delimiter`, pemisah kolomnya ditebak.
+#[tauri::command]
+pub async fn preview_csv(
+    state: State<'_, AppState>,
+    delimiter: Option<char>,
+) -> Result<import::Preview> {
+    import::preview(&state.csv()?, delimiter)
+}
+
+/// Masukkan isi file yang sudah dipilih. Bisa dihentikan lewat `cancel_query`.
+#[tauri::command]
+pub async fn import_csv(
+    state: State<'_, AppState>,
+    session_id: String,
+    options: import::Options,
+    on_event: Channel<u64>,
+) -> Result<u64> {
+    let session = state.session(&session_id)?;
+    let mut last = Instant::now();
+    import::import(&state.csv()?, &session, &options, move |count| {
+        if last.elapsed() > Duration::from_millis(100) {
+            last = Instant::now();
+            let _ = on_event.send(count);
+        }
+    })
+    .await
 }

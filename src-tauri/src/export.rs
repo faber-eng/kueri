@@ -170,7 +170,7 @@ fn json_value(value: Option<&str>, column: &ResultColumn) -> String {
     }
 }
 
-fn sql_literal(value: Option<&str>, column: &ResultColumn, engine: Engine) -> String {
+pub fn sql_literal(value: Option<&str>, column: &ResultColumn, engine: Engine) -> String {
     let Some(value) = value else {
         return "NULL".into();
     };

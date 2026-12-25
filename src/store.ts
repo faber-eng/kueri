@@ -79,7 +79,7 @@ export interface TableTab {
   total: number | null;
   /** Berubah setiap kali baris selesai dimuat. */
   loadId: number;
-  work: "rows" | "count" | "submit" | "export" | null;
+  work: "rows" | "count" | "submit" | "export" | "import" | null;
   workId: number;
   error: AppError | null;
   changes: Changes;
@@ -121,6 +121,7 @@ export type Dialog =
   | { kind: "submit"; tabId: string }
   | { kind: "clearHistory"; connectionId: string | null }
   | { kind: "export"; tabId: string }
+  | { kind: "import"; tabId: string }
   | { kind: "related"; connectionId: string; title: string; items: Related[] }
   | { kind: "search" }
   | { kind: "quit" }

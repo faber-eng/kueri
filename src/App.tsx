@@ -9,6 +9,7 @@ import { ConsoleView } from "./components/ConsoleView";
 import { DdlView } from "./components/DdlView";
 import { Explorer } from "./components/Explorer";
 import { ExportDialog } from "./components/ExportDialog";
+import { ImportDialog } from "./components/ImportDialog";
 import { IconButton } from "./components/IconButton";
 import { QuitDialog } from "./components/QuitDialog";
 import { RelatedDialog } from "./components/RelatedDialog";
@@ -135,6 +136,7 @@ export function App() {
       {dialog?.kind === "submit" && <SubmitDialog tabId={dialog.tabId} />}
       {dialog?.kind === "clearHistory" && <ClearHistoryDialog connectionId={dialog.connectionId} />}
       {dialog?.kind === "export" && <ExportDialog tabId={dialog.tabId} />}
+      {dialog?.kind === "import" && <ImportDialog tabId={dialog.tabId} />}
       {dialog?.kind === "related" && <RelatedDialog {...dialog} />}
       {dialog?.kind === "search" && <SearchDialog />}
       {dialog?.kind === "quit" && <QuitDialog />}

@@ -927,6 +927,46 @@ dialog .content.export p {
   margin: 10px 0 0;
   color: var(--redup);
 }
+.import .full {
+  grid-column: span 6;
+}
+.import .file {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.import table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.import th {
+  padding: 0 12px 4px 0;
+  font-weight: 600;
+  text-align: left;
+}
+.import td {
+  max-width: 220px;
+  padding: 3px 12px 3px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import th {
+  white-space: nowrap;
+}
+.import td:last-child,
+.import th:last-child {
+  width: 220px;
+  padding-right: 0;
+}
+.import td select {
+  width: 100%;
+}
+.import .note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 dialog .content pre.preview {
   max-height: 340px;
 }

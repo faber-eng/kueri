@@ -2,6 +2,7 @@ mod commands;
 pub mod db;
 pub mod error;
 pub mod export;
+pub mod import;
 pub mod model;
 mod secrets;
 pub mod ssh;
@@ -115,6 +116,9 @@ pub fn run() {
             commands::export_text,
             commands::export_rows,
             commands::export_query,
+            commands::choose_csv,
+            commands::preview_csv,
+            commands::import_csv,
             commands::list_history,
             commands::add_history,
             commands::delete_history,
