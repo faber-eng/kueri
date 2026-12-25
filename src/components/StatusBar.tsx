@@ -1,4 +1,4 @@
-import { LockSimple } from "@phosphor-icons/react";
+import { LockSimple, PlugsConnected } from "@phosphor-icons/react";
 import { ENGINES } from "../lib/engines";
 import { ENVIRONMENTS } from "../lib/types";
 import { useApp } from "../store";
@@ -17,6 +17,12 @@ export function StatusBar() {
           <b>{ENVIRONMENTS[connection.environment]}</b>
           <span>{connection.name}</span>
           <span>{ENGINES[connection.engine].label}</span>
+          {connection.ssh && (
+            <span title={`Lewat ${connection.ssh.user}@${connection.ssh.host}`}>
+              <PlugsConnected aria-hidden />
+              SSH
+            </span>
+          )}
           {connection.readOnly && (
             <span>
               <LockSimple aria-hidden />

@@ -106,7 +106,7 @@ Prinsip:
 
 ## v0.3: Nyaman seperti DataGrip
 
-- [ ] SSH tunnel
+- [x] SSH tunnel, login dengan private key, SSH agent, atau password
 - [ ] Search everywhere (`Shift` dua kali)
 - [ ] Navigasi foreign key dari baris ke data terkait
 - [ ] Lihat DDL
@@ -142,6 +142,8 @@ Prinsip:
 
 - **Tauri, bukan Electron:** app lebih kecil dan ringan. Konsekuensinya, backend ditulis di Rust.
 - **Hasil query lewat text protocol:** nilai datang sebagai teks, jadi tidak perlu decode tiap tipe data. Metadata kolom dipakai untuk format tampilan dan menentukan apakah hasil bisa diedit.
+- **SSH tunnel lewat port di 127.0.0.1:** sama seperti `ssh -L`, karena driver MySQL hanya bisa tersambung ke alamat TCP. Tiap session punya tunnel sendiri, jadi menyambung ulang otomatis membuat tunnel baru.
+- **Server SSH harus dipercaya dulu:** sidik jarinya disetujui pengguna, lalu dicatat di `known_hosts` milik Kueri. `~/.ssh/known_hosts` hanya dibaca. Kunci yang berubah selalu ditolak dan tidak bisa disetujui dari app.
 - **PostgreSQL dulu, lalu MySQL:** MySQL menjadi ujian apakah interface driver sudah benar.
 - **Result grid ditulis sendiri:** Glide Data Grid versi stabil belum mendukung React 19, dan grid baca dengan tinggi baris tetap cukup sederhana.
 - **Hasil yang dipotong:** server hanya disuruh berhenti kalau statement-nya pasti membaca saja dan tidak sedang di dalam transaksi. Selain itu, statement dibiarkan selesai supaya `INSERT ... RETURNING` tidak ikut batal.

@@ -56,9 +56,9 @@ function requireNoTransaction(connectionId: string) {
   if (edited) throw new Error(`Masih ada perubahan yang belum di-submit di ${edited.name}. Submit atau batalkan dulu.`);
 }
 
-export async function saveConnection(connection: Connection, password: string | null) {
+export async function saveConnection(connection: Connection, secrets: api.Secrets) {
   requireNoTransaction(connection.id);
-  const saved = await api.saveConnection(connection, password);
+  const saved = await api.saveConnection(connection, secrets);
   // Session lama masih memakai pengaturan lama, jadi tutup supaya tersambung ulang.
   dropConnectionSessions(saved.id);
   set((state) => ({

@@ -1,11 +1,11 @@
 //! Fungsi yang bisa dipanggil dari UI. Isinya tipis: ambil state, panggil modul lain, kembalikan hasil.
 
-use crate::db::Session;
+use crate::db::{Access, Session};
 use crate::error::AppError;
 use crate::export::{self, Options};
 use crate::model::{
     CatalogTable, Change, Connection, Console, HistoryEntry, QueryEvent, QuerySummary, Relation,
-    ResultColumn, Row, TableDetails, TransactionState,
+    ResultColumn, Row, SshAuth, TableDetails, TransactionState,
 };
 use crate::secrets;
 use crate::store::Store;
@@ -27,14 +27,17 @@ pub struct AppState {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     /// Masih ada perubahan di data editor yang belum di-submit.
     unsubmitted: AtomicBool,
+    /// Server SSH yang dipercaya lewat Kueri. File milik OpenSSH hanya dibaca, tidak pernah diubah.
+    known_hosts: PathBuf,
 }
 
 impl AppState {
-    pub fn new(store: Store) -> Self {
+    pub fn new(store: Store, known_hosts: PathBuf) -> Self {
         Self {
             store: Mutex::new(store),
             sessions: Mutex::default(),
             unsubmitted: AtomicBool::new(false),
+            known_hosts,
         }
     }
 
@@ -49,6 +52,13 @@ impl AppState {
             .unwrap()
             .values()
             .any(|session| session.transaction() != TransactionState::None)
+    }
+
+    fn known_hosts(&self) -> Vec<PathBuf> {
+        vec![
+            self.known_hosts.clone(),
+            crate::expand_home("~/.ssh/known_hosts"),
+        ]
     }
 
     /// Arc di-clone supaya kunci daftar session tidak ditahan selama query berjalan.
@@ -73,9 +83,36 @@ async fn keychain<T: Send + 'static>(
         .map_err(|error| AppError::app(error.to_string()))?
 }
 
-async fn saved_password(connection_id: &str) -> Result<Option<String>> {
-    let id = connection_id.to_string();
-    keychain(move || secrets::get(&id)).await
+/// Yang diisi di form dipakai lebih dulu. None berarti pakai yang tersimpan di Keychain.
+async fn access(
+    state: &AppState,
+    connection: &Connection,
+    password: Option<String>,
+    ssh_secret: Option<String>,
+) -> Result<Access> {
+    let id = connection.id.clone();
+    let uses_secret = connection
+        .ssh
+        .as_ref()
+        .is_some_and(|ssh| ssh.auth != SshAuth::Agent);
+    let (password, ssh_secret) = keychain(move || {
+        let saved = |key: String, given: Option<String>| match given {
+            None if !id.is_empty() => secrets::get(&key),
+            given => Ok(given),
+        };
+        let password = saved(id.clone(), password)?;
+        let ssh_secret = match uses_secret {
+            true => saved(secrets::ssh_key(&id), ssh_secret)?,
+            false => None,
+        };
+        Ok((password, ssh_secret))
+    })
+    .await?;
+    Ok(Access {
+        password,
+        ssh_secret,
+        known_hosts: state.known_hosts(),
+    })
 }
 
 #[tauri::command]
@@ -83,20 +120,28 @@ pub fn list_connections(state: State<AppState>) -> Result<Vec<Connection>> {
     state.store.lock().unwrap().connections()
 }
 
-/// `password` None berarti password yang tersimpan tidak diubah.
+/// `password` dan `ssh_secret` None berarti yang tersimpan tidak diubah.
 #[tauri::command]
 pub async fn save_connection(
     state: State<'_, AppState>,
     mut connection: Connection,
     password: Option<String>,
+    ssh_secret: Option<String>,
 ) -> Result<Connection> {
     if connection.id.is_empty() {
         connection.id = Uuid::new_v4().to_string();
     }
-    if let Some(password) = password {
-        let id = connection.id.clone();
-        keychain(move || secrets::set(&id, &password)).await?;
-    }
+    let id = connection.id.clone();
+    keychain(move || {
+        if let Some(password) = password {
+            secrets::set(&id, &password)?;
+        }
+        if let Some(secret) = ssh_secret {
+            secrets::set(&secrets::ssh_key(&id), &secret)?;
+        }
+        Ok(())
+    })
+    .await?;
     state.store.lock().unwrap().save_connection(&connection)?;
     Ok(connection)
 }
@@ -104,28 +149,47 @@ pub async fn save_connection(
 #[tauri::command]
 pub async fn delete_connection(state: State<'_, AppState>, id: String) -> Result<()> {
     let key = id.clone();
-    keychain(move || secrets::delete(&key)).await?;
+    keychain(move || {
+        secrets::delete(&key)?;
+        secrets::delete(&secrets::ssh_key(&key))
+    })
+    .await?;
     state.store.lock().unwrap().delete_connection(&id)
 }
 
 /// Mengembalikan versi server kalau berhasil.
 #[tauri::command]
-pub async fn test_connection(connection: Connection, password: Option<String>) -> Result<String> {
-    let password = match password {
-        None if !connection.id.is_empty() => saved_password(&connection.id).await?,
-        other => other,
-    };
-    Session::connect(&connection, password.as_deref())
+pub async fn test_connection(
+    state: State<'_, AppState>,
+    connection: Connection,
+    password: Option<String>,
+    ssh_secret: Option<String>,
+) -> Result<String> {
+    let access = access(&state, &connection, password, ssh_secret).await?;
+    Session::connect(&connection, &access)
         .await?
         .server_version()
         .await
 }
 
+/// Percayai server SSH di koneksi ini, setelah pengguna mencocokkan sidik jarinya.
+#[tauri::command]
+pub async fn trust_host(
+    state: State<'_, AppState>,
+    connection: Connection,
+    fingerprint: String,
+) -> Result<()> {
+    let Some(ssh) = &connection.ssh else {
+        return Ok(());
+    };
+    crate::ssh::trust(ssh, &state.known_hosts(), &fingerprint).await
+}
+
 #[tauri::command]
 pub async fn open_session(state: State<'_, AppState>, connection_id: String) -> Result<String> {
     let connection = state.store.lock().unwrap().connection(&connection_id)?;
-    let password = saved_password(&connection_id).await?;
-    let session = Session::connect(&connection, password.as_deref()).await?;
+    let access = access(&state, &connection, None, None).await?;
+    let session = Session::connect(&connection, &access).await?;
     let id = Uuid::new_v4().to_string();
     state
         .sessions

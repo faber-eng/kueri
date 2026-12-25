@@ -19,11 +19,18 @@ import type {
 
 export const listConnections = () => invoke<Connection[]>("list_connections");
 /** password null berarti password yang tersimpan tidak diubah. */
-export const saveConnection = (connection: Connection, password: string | null) =>
-  invoke<Connection>("save_connection", { connection, password });
+/** Password dan passphrase null berarti yang tersimpan di Keychain tidak diubah. */
+export interface Secrets {
+  password: string | null;
+  sshSecret: string | null;
+}
+export const saveConnection = (connection: Connection, secrets: Secrets) =>
+  invoke<Connection>("save_connection", { connection, ...secrets });
 export const deleteConnection = (id: string) => invoke<void>("delete_connection", { id });
-export const testConnection = (connection: Connection, password: string | null) =>
-  invoke<string>("test_connection", { connection, password });
+export const testConnection = (connection: Connection, secrets: Secrets) =>
+  invoke<string>("test_connection", { connection, ...secrets });
+export const trustHost = (connection: Connection, fingerprint: string) =>
+  invoke<void>("trust_host", { connection, fingerprint });
 
 export const openSession = (connectionId: string) => invoke<string>("open_session", { connectionId });
 export const closeSession = (sessionId: string) => invoke<void>("close_session", { sessionId });

@@ -48,6 +48,7 @@ src-tauri/src/
   db/sql.rs        mengenali jenis statement
   export.rs        menulis hasil query ke CSV, JSON, atau SQL
   store.rs         koneksi, console, dan riwayat query di SQLite
+  ssh.rs           SSH tunnel dan pemeriksaan kunci server
   secrets.rs       password di Keychain
 src/
   store.ts         state aplikasi
@@ -77,7 +78,8 @@ Tes yang butuh server database dan Keychain dilewati secara default. Untuk menja
 ```sh
 KUERI_TEST_USER=postgres KUERI_TEST_PASSWORD=... cargo test --test postgres -- --include-ignored
 KUERI_TEST_MYSQL_USER=root KUERI_TEST_MYSQL_PASSWORD=... cargo test --test mysql -- --include-ignored
+KUERI_TEST_SSH_USER=... KUERI_TEST_SSH_KEY=... cargo test --test ssh -- --include-ignored
 cargo test --lib -- --include-ignored   # Keychain
 ```
 
-Variabel lain untuk PostgreSQL: `KUERI_TEST_HOST`, `KUERI_TEST_PORT`, `KUERI_TEST_DB`, dan `KUERI_TEST_CA` (file sertifikat, untuk tes SSL). Untuk MySQL: `KUERI_TEST_MYSQL_HOST`, `KUERI_TEST_MYSQL_PORT`, dan `KUERI_TEST_MYSQL_CA`. Pakai server lokal: tesnya membuat lalu menghapus schema atau database berawalan `kueri_tes_`.
+Variabel lain untuk PostgreSQL: `KUERI_TEST_HOST`, `KUERI_TEST_PORT`, `KUERI_TEST_DB`, dan `KUERI_TEST_CA` (file sertifikat, untuk tes SSL). Untuk MySQL: `KUERI_TEST_MYSQL_HOST`, `KUERI_TEST_MYSQL_PORT`, dan `KUERI_TEST_MYSQL_CA`. Tes SSH memakai kedua database tadi lewat sshd di 127.0.0.1, dengan `KUERI_TEST_SSH_PORT` dan `KUERI_TEST_SSH_PASSPHRASE`. Private key-nya harus memakai passphrase, dan SSH agent berisi key RSA yang diterima server itu. Pakai server lokal: tesnya membuat lalu menghapus schema atau database berawalan `kueri_tes_`.

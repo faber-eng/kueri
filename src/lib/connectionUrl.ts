@@ -12,7 +12,7 @@ const MYSQL_SSL_MODES: Record<string, SslMode> = {
 };
 
 export interface ParsedUrl {
-  fields: Partial<Connection>;
+  fields: Partial<Omit<Connection, "ssh">>;
   password: string | null;
 }
 
@@ -28,7 +28,7 @@ export function parseConnectionUrl(text: string): ParsedUrl | null {
     const params = new URLSearchParams(match[7]);
     const mode = (params.get("sslmode") ?? params.get("ssl-mode") ?? "").toLowerCase();
     const sslMode = MYSQL_SSL_MODES[mode] ?? (mode as SslMode);
-    const fields: Partial<Connection> = { engine, port: port ? Number(port) : ENGINES[engine].port };
+    const fields: Partial<Omit<Connection, "ssh">> = { engine, port: port ? Number(port) : ENGINES[engine].port };
     if (user) fields.user = user;
     if (host) fields.host = host.replace(/^\[|\]$/g, "");
     if (database) fields.database = database;

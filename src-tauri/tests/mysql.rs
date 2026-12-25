@@ -1,7 +1,7 @@
 //! Tes terhadap server MySQL sungguhan. Cara menjalankannya ada di README.
 //! Tiap tes membuat lalu menghapus databasenya sendiri, dengan nama berawalan kueri_tes_.
 
-use kueri_lib::db::Session;
+use kueri_lib::db::{Access, Session};
 use kueri_lib::error::{AppError, ErrorKind};
 use kueri_lib::export::{Format, Options, stream};
 use kueri_lib::model::*;
@@ -25,12 +25,17 @@ fn connection() -> Connection {
         ca_path: None,
         environment: Environment::Lokal,
         read_only: false,
+        ssh: None,
     }
 }
 
 async fn connect(connection: &Connection) -> Result<Session, AppError> {
     let password = std::env::var("KUERI_TEST_MYSQL_PASSWORD").ok();
-    Session::connect(connection, password.as_deref()).await
+    let access = Access {
+        password,
+        ..Default::default()
+    };
+    Session::connect(connection, &access).await
 }
 
 async fn session() -> Session {

@@ -7,6 +7,8 @@ pub enum ErrorKind {
     Database,
     /// Koneksi ke server gagal dibuat atau terputus.
     Connection,
+    /// Server SSH belum pernah dipercaya. `detail` berisi sidik jari kuncinya.
+    UntrustedHost,
     /// Query dihentikan lewat cancel.
     Cancelled,
     /// Masalah di aplikasi sendiri.

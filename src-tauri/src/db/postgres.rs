@@ -5,6 +5,7 @@ use crate::model::*;
 use futures_util::{StreamExt, TryStreamExt, future::poll_fn};
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
+use std::net::Ipv4Addr;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -35,12 +36,13 @@ impl PostgresSession {
     pub async fn connect(
         connection: &Connection,
         password: Option<&str>,
+        tunnel: Option<u16>,
     ) -> Result<Self, AppError> {
         let tls = tls_connector(connection)?;
         let mut options = Config::new();
         options
             .host(&connection.host)
-            .port(connection.port)
+            .port(tunnel.unwrap_or(connection.port))
             .user(&connection.user)
             .dbname(&connection.database)
             .application_name("Kueri")
@@ -52,6 +54,11 @@ impl PostgresSession {
                     config::SslMode::Require
                 }
             });
+        if tunnel.is_some() {
+            // Yang dihubungi ujung tunnel di komputer ini. `host` tetap nama aslinya, karena itu yang
+            // dicocokkan dengan sertifikat TLS server.
+            options.hostaddr(Ipv4Addr::LOCALHOST.into());
+        }
         if let Some(password) = password {
             options.password(password);
         }

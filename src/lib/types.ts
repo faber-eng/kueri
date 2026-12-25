@@ -16,6 +16,18 @@ export interface Connection {
   caPath: string | null;
   environment: Environment;
   readOnly: boolean;
+  /** null berarti tersambung langsung, tanpa tunnel. */
+  ssh: SshConfig | null;
+}
+
+export type SshAuth = "key" | "agent" | "password";
+
+export interface SshConfig {
+  host: string;
+  port: number;
+  user: string;
+  auth: SshAuth;
+  keyPath: string | null;
 }
 
 export interface Console {
@@ -84,7 +96,7 @@ export interface QuerySummary {
 }
 
 export interface AppError {
-  kind: "database" | "connection" | "cancelled" | "app";
+  kind: "database" | "connection" | "untrustedHost" | "cancelled" | "app";
   message: string;
   detail: string | null;
   hint: string | null;

@@ -1,9 +1,14 @@
-//! Password koneksi disimpan di Keychain, satu entri per koneksi.
+//! Password disimpan di Keychain: satu entri untuk database, dan satu lagi untuk SSH kalau dipakai.
 
 use crate::error::AppError;
 use keyring::Entry;
 
 const SERVICE: &str = "dev.kueri.desktop";
+
+/// Nama entri untuk password SSH atau passphrase private key.
+pub fn ssh_key(connection_id: &str) -> String {
+    format!("{connection_id}.ssh")
+}
 
 fn entry(connection_id: &str) -> Result<Entry, AppError> {
     Ok(Entry::new(SERVICE, connection_id)?)

@@ -1054,7 +1054,7 @@ legend {
   flex: 1;
   display: flex;
   gap: 7px;
-  max-height: 80px;
+  max-height: 170px;
   overflow: auto;
   user-select: text;
   -webkit-user-select: text;

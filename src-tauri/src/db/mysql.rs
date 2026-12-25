@@ -26,10 +26,11 @@ impl MysqlSession {
     pub async fn connect(
         connection: &Connection,
         password: Option<&str>,
+        tunnel: Option<u16>,
     ) -> Result<Self, AppError> {
         let mut builder = OptsBuilder::default()
-            .ip_or_hostname(&connection.host)
-            .tcp_port(connection.port)
+            .ip_or_hostname(tunnel.map_or(connection.host.as_str(), |_| "127.0.0.1"))
+            .tcp_port(tunnel.unwrap_or(connection.port))
             .user(Some(&connection.user))
             .pass(password)
             .db_name(Some(&connection.database).filter(|name| !name.is_empty()))
@@ -492,7 +493,9 @@ fn ssl_opts(connection: &Connection) -> Result<Option<SslOpts>, AppError> {
         SslOpts::default()
             .with_danger_accept_invalid_certs(!verify)
             .with_danger_skip_domain_validation(mode != SslMode::VerifyFull)
-            .with_root_certs(ca.into_iter().collect()),
+            .with_root_certs(ca.into_iter().collect())
+            // Lewat tunnel, alamat yang dihubungi 127.0.0.1. Sertifikat dicocokkan dengan nama aslinya.
+            .with_danger_tls_hostname_override(Some(connection.host.clone())),
     ))
 }
 

@@ -27,9 +27,14 @@ postgres-native-tls = "0.5"
 native-tls = "0.2"
 # MySQL, dengan TLS yang sama
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust", "native-tls-tls"] }
+# SSH tunnel. hash-sha1 dibutuhkan untuk membaca nama host yang di-hash di known_hosts.
+russh = { version = "0.67.1", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
 # Penyimpanan lokal dan Keychain
 rusqlite = { version = "0.44", features = ["bundled"] }
 keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[dev-dependencies]
+rand = "0.10"
 
 [profile.release]
 codegen-units = 1

@@ -10,8 +10,10 @@ use crate::model::{
     CatalogTable, Change, Connection, Engine, QueryEvent, QuerySummary, Relation, SslMode,
     TableDetails, TransactionState,
 };
+use crate::ssh::Tunnel;
 use mysql::MysqlSession;
 use postgres::PostgresSession;
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
@@ -20,23 +22,151 @@ use tokio::net::TcpStream;
 const BATCH: usize = 200;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub enum Session {
+/// Yang dibutuhkan untuk masuk, selain isi `Connection`.
+#[derive(Default)]
+pub struct Access {
+    pub password: Option<String>,
+    /// Password SSH, atau passphrase private key-nya.
+    pub ssh_secret: Option<String>,
+    /// File yang mencatat server SSH yang dipercaya. Yang baru ditambahkan ke file pertama.
+    pub known_hosts: Vec<PathBuf>,
+}
+
+pub struct Session {
+    driver: Driver,
+    /// Tunnel hidup selama session-nya. Ditaruh setelah driver supaya ditutup belakangan.
+    _tunnel: Option<Tunnel>,
+}
+
+enum Driver {
     Postgres(Box<PostgresSession>),
     Mysql(MysqlSession),
 }
 
 impl Session {
-    pub async fn connect(
+    pub async fn connect(connection: &Connection, access: &Access) -> Result<Self, AppError> {
+        let tunnel = match &connection.ssh {
+            Some(ssh) => Some(
+                Tunnel::open(
+                    ssh,
+                    access.ssh_secret.as_deref(),
+                    &access.known_hosts,
+                    &connection.host,
+                    connection.port,
+                )
+                .await?,
+            ),
+            None => None,
+        };
+        let port = tunnel.as_ref().map(|tunnel| tunnel.port);
+        match Driver::connect(connection, access.password.as_deref(), port).await {
+            Ok(driver) => Ok(Self {
+                driver,
+                _tunnel: tunnel,
+            }),
+            Err(error) => Err(tunnel.and_then(|tunnel| tunnel.failure()).unwrap_or(error)),
+        }
+    }
+
+    pub async fn server_version(&self) -> Result<String, AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.server_version().await,
+            Driver::Mysql(session) => session.server_version().await,
+        }
+    }
+
+    pub async fn schemas(&self) -> Result<Vec<String>, AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.schemas().await,
+            Driver::Mysql(session) => session.schemas().await,
+        }
+    }
+
+    pub async fn relations(&self, schema: &str) -> Result<Vec<Relation>, AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.relations(schema).await,
+            Driver::Mysql(session) => session.relations(schema).await,
+        }
+    }
+
+    /// Semua tabel dan kolom di satu schema sekaligus, untuk autocomplete.
+    pub async fn catalog(&self, schema: &str) -> Result<Vec<CatalogTable>, AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.catalog(schema).await,
+            Driver::Mysql(session) => session.catalog(schema).await,
+        }
+    }
+
+    pub async fn table_details(&self, schema: &str, table: &str) -> Result<TableDetails, AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.table_details(schema, table).await,
+            Driver::Mysql(session) => session.table_details(schema, table).await,
+        }
+    }
+
+    /// Jalankan satu statement. Baris dikirim bertahap lewat `emit`, maksimal `limit` baris.
+    /// Kalau `manual`, transaksi dibuka otomatis dan dibiarkan terbuka sampai `end_transaction`.
+    pub async fn run(
+        &self,
+        sql: &str,
+        limit: usize,
+        manual: bool,
+        emit: impl FnMut(QueryEvent) + Send,
+    ) -> Result<QuerySummary, AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.run(sql, limit, manual, emit).await,
+            Driver::Mysql(session) => session.run(sql, limit, manual, emit).await,
+        }
+    }
+
+    pub fn transaction(&self) -> TransactionState {
+        match &self.driver {
+            Driver::Postgres(session) => session.transaction(),
+            Driver::Mysql(session) => session.transaction(),
+        }
+    }
+
+    /// Commit atau rollback transaksi yang sedang terbuka.
+    pub async fn end_transaction(&self, commit: bool) -> Result<(), AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.end_transaction(commit).await,
+            Driver::Mysql(session) => session.end_transaction(commit).await,
+        }
+    }
+
+    /// Jalankan semua perubahan dalam satu transaksi. Kalau satu gagal, tidak ada yang tersimpan.
+    pub async fn apply(&self, changes: &[Change]) -> Result<(), AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.apply(changes).await,
+            Driver::Mysql(session) => session.apply(changes).await,
+        }
+    }
+
+    /// Hentikan query yang sedang berjalan. Aman dipanggil saat tidak ada query.
+    pub async fn cancel(&self) -> Result<(), AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.cancel().await,
+            Driver::Mysql(session) => session.cancel().await,
+        }
+    }
+}
+
+impl Driver {
+    /// `tunnel` adalah port di 127.0.0.1 yang meneruskan ke database, kalau lewat SSH.
+    async fn connect(
         connection: &Connection,
         password: Option<&str>,
+        tunnel: Option<u16>,
     ) -> Result<Self, AppError> {
         let connecting = async {
             Ok(match connection.engine {
                 Engine::Postgres => {
-                    let session = PostgresSession::connect(connection, password).await?;
+                    let session = PostgresSession::connect(connection, password, tunnel).await?;
                     Self::Postgres(Box::new(session))
                 }
-                Engine::Mysql => Self::Mysql(MysqlSession::connect(connection, password).await?),
+                Engine::Mysql => {
+                    Self::Mysql(MysqlSession::connect(connection, password, tunnel).await?)
+                }
             })
         };
         let error = match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
@@ -50,7 +180,7 @@ impl Session {
         // Tanpa kode error berarti server-nya belum sempat menjawab dengan benar.
         if connection.engine == Engine::Postgres
             && error.code.is_none()
-            && server_speaks_first(connection).await
+            && server_speaks_first(connection, tunnel).await
         {
             return Err(AppError::new(
                 ErrorKind::Connection,
@@ -62,94 +192,15 @@ impl Session {
         }
         Err(error)
     }
-
-    pub async fn server_version(&self) -> Result<String, AppError> {
-        match self {
-            Self::Postgres(session) => session.server_version().await,
-            Self::Mysql(session) => session.server_version().await,
-        }
-    }
-
-    pub async fn schemas(&self) -> Result<Vec<String>, AppError> {
-        match self {
-            Self::Postgres(session) => session.schemas().await,
-            Self::Mysql(session) => session.schemas().await,
-        }
-    }
-
-    pub async fn relations(&self, schema: &str) -> Result<Vec<Relation>, AppError> {
-        match self {
-            Self::Postgres(session) => session.relations(schema).await,
-            Self::Mysql(session) => session.relations(schema).await,
-        }
-    }
-
-    /// Semua tabel dan kolom di satu schema sekaligus, untuk autocomplete.
-    pub async fn catalog(&self, schema: &str) -> Result<Vec<CatalogTable>, AppError> {
-        match self {
-            Self::Postgres(session) => session.catalog(schema).await,
-            Self::Mysql(session) => session.catalog(schema).await,
-        }
-    }
-
-    pub async fn table_details(&self, schema: &str, table: &str) -> Result<TableDetails, AppError> {
-        match self {
-            Self::Postgres(session) => session.table_details(schema, table).await,
-            Self::Mysql(session) => session.table_details(schema, table).await,
-        }
-    }
-
-    /// Jalankan satu statement. Baris dikirim bertahap lewat `emit`, maksimal `limit` baris.
-    /// Kalau `manual`, transaksi dibuka otomatis dan dibiarkan terbuka sampai `end_transaction`.
-    pub async fn run(
-        &self,
-        sql: &str,
-        limit: usize,
-        manual: bool,
-        emit: impl FnMut(QueryEvent) + Send,
-    ) -> Result<QuerySummary, AppError> {
-        match self {
-            Self::Postgres(session) => session.run(sql, limit, manual, emit).await,
-            Self::Mysql(session) => session.run(sql, limit, manual, emit).await,
-        }
-    }
-
-    pub fn transaction(&self) -> TransactionState {
-        match self {
-            Self::Postgres(session) => session.transaction(),
-            Self::Mysql(session) => session.transaction(),
-        }
-    }
-
-    /// Commit atau rollback transaksi yang sedang terbuka.
-    pub async fn end_transaction(&self, commit: bool) -> Result<(), AppError> {
-        match self {
-            Self::Postgres(session) => session.end_transaction(commit).await,
-            Self::Mysql(session) => session.end_transaction(commit).await,
-        }
-    }
-
-    /// Jalankan semua perubahan dalam satu transaksi. Kalau satu gagal, tidak ada yang tersimpan.
-    pub async fn apply(&self, changes: &[Change]) -> Result<(), AppError> {
-        match self {
-            Self::Postgres(session) => session.apply(changes).await,
-            Self::Mysql(session) => session.apply(changes).await,
-        }
-    }
-
-    /// Hentikan query yang sedang berjalan. Aman dipanggil saat tidak ada query.
-    pub async fn cancel(&self) -> Result<(), AppError> {
-        match self {
-            Self::Postgres(session) => session.cancel().await,
-            Self::Mysql(session) => session.cancel().await,
-        }
-    }
 }
 
 /// Server PostgreSQL selalu menunggu client bicara lebih dulu, sedangkan MySQL langsung menyapa.
-async fn server_speaks_first(connection: &Connection) -> bool {
+async fn server_speaks_first(connection: &Connection, tunnel: Option<u16>) -> bool {
     let greeting = async {
-        let address = (connection.host.as_str(), connection.port);
+        let address = match tunnel {
+            Some(port) => ("127.0.0.1", port),
+            None => (connection.host.as_str(), connection.port),
+        };
         let mut stream = TcpStream::connect(address).await.ok()?;
         stream.read_u8().await.ok()
     };
@@ -201,14 +252,12 @@ fn read_ca(connection: &Connection) -> Result<Option<Vec<u8>>, AppError> {
     if !verify || path.is_empty() {
         return Ok(None);
     }
-    let full = match (path.strip_prefix("~/"), std::env::var("HOME")) {
-        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
-        _ => path.to_string(),
-    };
-    std::fs::read(full).map(Some).map_err(|error| {
-        AppError::new(
-            ErrorKind::Connection,
-            format!("File CA {path} tidak terbaca: {error}"),
-        )
-    })
+    std::fs::read(crate::expand_home(path))
+        .map(Some)
+        .map_err(|error| {
+            AppError::new(
+                ErrorKind::Connection,
+                format!("File CA {path} tidak terbaca: {error}"),
+            )
+        })
 }

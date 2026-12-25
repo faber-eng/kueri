@@ -4,11 +4,21 @@ pub mod error;
 pub mod export;
 pub mod model;
 mod secrets;
+pub mod ssh;
 pub mod store;
 
 use commands::AppState;
+use std::path::PathBuf;
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+
+/// Ganti `~/` dengan folder home, seperti di terminal.
+fn expand_home(path: &str) -> PathBuf {
+    match (path.strip_prefix("~/"), std::env::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => path.into(),
+    }
+}
 
 const QUIT: &str = "keluar";
 /// Dikirim ke UI saat app mau ditutup padahal masih ada perubahan yang belum disimpan.
@@ -74,7 +84,7 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let store = store::Store::open(&dir.join("kueri.db"))?;
-            app.manage(AppState::new(store));
+            app.manage(AppState::new(store, dir.join("known_hosts")));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -82,6 +92,7 @@ pub fn run() {
             commands::save_connection,
             commands::delete_connection,
             commands::test_connection,
+            commands::trust_host,
             commands::open_session,
             commands::close_session,
             commands::list_schemas,

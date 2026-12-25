@@ -1,7 +1,7 @@
 //! Tes terhadap server PostgreSQL sungguhan. Cara menjalankannya ada di README.
 //! Setiap tes memakai schema atau tabel sementara, jadi database-nya tidak berubah.
 
-use kueri_lib::db::Session;
+use kueri_lib::db::{Access, Session};
 use kueri_lib::error::ErrorKind;
 use kueri_lib::export::{Format, Options, stream};
 use kueri_lib::model::*;
@@ -25,6 +25,7 @@ fn connection() -> Connection {
         ca_path: None,
         environment: Environment::Lokal,
         read_only: false,
+        ssh: None,
     }
 }
 
@@ -34,7 +35,11 @@ async fn session() -> Session {
 
 async fn connect(connection: &Connection) -> Result<Session, kueri_lib::error::AppError> {
     let password = std::env::var("KUERI_TEST_PASSWORD").ok();
-    Session::connect(connection, password.as_deref()).await
+    let access = Access {
+        password,
+        ..Default::default()
+    };
+    Session::connect(connection, &access).await
 }
 
 async fn run(

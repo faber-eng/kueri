@@ -49,6 +49,29 @@ pub struct Connection {
     pub environment: Environment,
     #[serde(default)]
     pub read_only: bool,
+    /// Kosong berarti tersambung langsung, tanpa tunnel.
+    #[serde(default)]
+    pub ssh: Option<SshConfig>,
+}
+
+/// Server SSH yang dilewati untuk sampai ke database. Password dan passphrase-nya ada di Keychain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshConfig {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub auth: SshAuth,
+    #[serde(default)]
+    pub key_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SshAuth {
+    Key,
+    Agent,
+    Password,
 }
 
 /// Tab console. Isinya disimpan otomatis supaya tidak hilang saat app ditutup.

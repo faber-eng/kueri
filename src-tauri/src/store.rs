@@ -227,6 +227,7 @@ mod tests {
             ca_path: None,
             environment: Environment::Lokal,
             read_only: false,
+            ssh: None,
         }
     }
 
