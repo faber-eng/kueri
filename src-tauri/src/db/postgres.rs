@@ -132,6 +132,49 @@ impl PostgresSession {
             .collect())
     }
 
+    pub async fn catalog(&self, schema: &str) -> Result<Vec<CatalogTable>, AppError> {
+        // Satu baris per kolom. Kolomnya NULL untuk tabel yang tidak punya kolom.
+        let sql = "SELECT c.relname::text, c.relkind IN ('v', 'm'), a.attname::text,
+                format_type(a.atttypid, a.atttypmod), COALESCE(a.attnum = ANY (i.indkey), false),
+                EXISTS (SELECT 1 FROM pg_constraint k
+                        WHERE k.conrelid = c.oid AND k.contype = 'f' AND a.attnum = ANY (k.conkey))
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
+            LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+            WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'f', 'v', 'm') AND NOT c.relispartition
+            ORDER BY c.relname, a.attnum";
+        let rows = self
+            .client
+            .query(sql, &[&schema])
+            .await
+            .map_err(metadata_error)?;
+        let mut tables: Vec<CatalogTable> = Vec::new();
+        for row in &rows {
+            let name: &str = row.get(0);
+            if tables.last().is_none_or(|table| table.name != name) {
+                tables.push(CatalogTable {
+                    name: name.into(),
+                    kind: if row.get(1) {
+                        RelationKind::View
+                    } else {
+                        RelationKind::Table
+                    },
+                    columns: Vec::new(),
+                });
+            }
+            if let (Some(column), Some(table)) = (row.get(2), tables.last_mut()) {
+                table.columns.push(CatalogColumn {
+                    name: column,
+                    type_name: short_type(row.get(3)),
+                    primary_key: row.get(4),
+                    foreign_key: row.get(5),
+                });
+            }
+        }
+        Ok(tables)
+    }
+
     pub async fn table_details(&self, schema: &str, table: &str) -> Result<TableDetails, AppError> {
         let columns = "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull,
                 EXISTS (SELECT 1 FROM pg_index i

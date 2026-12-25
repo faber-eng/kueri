@@ -98,7 +98,7 @@ Prinsip:
 - [x] Konfirmasi untuk `UPDATE`/`DELETE` tanpa `WHERE`
 
 ### Produktivitas
-- [ ] Autocomplete tabel, kolom, dan alias
+- [x] Autocomplete tabel, kolom, alias, CTE, dan keyword
 - [ ] Query history
 - [ ] Export CSV, JSON, dan SQL
 
@@ -154,6 +154,8 @@ Prinsip:
 - **Perubahan dari orang lain di sel yang sama akan tertimpa**, karena baris dicari lewat primary key saja, tanpa membandingkan isi lamanya.
 - **Jumlah total baris dihitung hanya kalau diminta**, karena `count(*)` bisa lama di tabel besar.
 - **Tab data tabel tidak disimpan**, jadi tidak terbuka lagi setelah app ditutup.
+- **Autocomplete membaca query dengan parser kecil sendiri**, yaitu `src/lib/completion.ts`. Bawaan CodeMirror tidak mengenali isi CTE dan subquery.
+- **Struktur tabel untuk autocomplete disimpan di memori** dan dibaca ulang setelah `CREATE`, `ALTER`, `DROP`, atau `COMMIT` dari Kueri. Perubahan dari luar baru terlihat setelah schema dimuat ulang.
 - **Posisi error di MySQL ditebak dari pesannya**, karena server tidak mengirim posisi. Kalau ada lebih dari satu kemungkinan, tidak ada yang ditandai.
 - **`CALL` di MySQL** bisa menghasilkan beberapa hasil, dan yang ditampilkan hanya yang pertama.
 - **Mode read-only ditegakkan server** lewat `default_transaction_read_only` di PostgreSQL dan `SET SESSION TRANSACTION READ ONLY` di MySQL. Ini pagar untuk salah ketik, karena masih bisa dimatikan dengan `SET`. Untuk production, tetap pakai user database yang memang read-only.

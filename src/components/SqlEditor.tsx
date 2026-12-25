@@ -1,3 +1,4 @@
+import { closeCompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { sql } from "@codemirror/lang-sql";
 import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting, syntaxTree } from "@codemirror/language";
@@ -18,6 +19,7 @@ import { cursors, editTab, findConsole, runAtCursor } from "../actions";
 import { dialects } from "../lib/dialects";
 import { statementAt } from "../lib/sql";
 import type { Engine } from "../lib/types";
+import { CompletionIcons, autocomplete } from "./autocomplete";
 import { useApp, type Run, type ConsoleTab } from "../store";
 
 /** Jenis database milik tab. Bisa berubah kalau tab dipindah ke koneksi lain. */
@@ -134,7 +136,8 @@ export function SqlEditor({ tab, engine }: { tab: ConsoleTab; engine: Engine }) 
   const { id, run } = tab;
 
   useEffect(() => {
-    const run = () => {
+    const run = (view: EditorView) => {
+      closeCompletion(view);
       runAtCursor(id);
       return true;
     };
@@ -153,6 +156,7 @@ export function SqlEditor({ tab, engine }: { tab: ConsoleTab; engine: Engine }) 
           currentStatement,
           errorMark,
           Prec.highest(keymap.of([{ key: "Mod-Enter", run }])),
+          autocomplete(id),
           // Tab menambah indentasi. Tekan Escape lalu Tab untuk keluar dari editor lewat keyboard.
           keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
           EditorView.contentAttributes.of({ "aria-label": "Editor SQL", spellcheck: "false", autocorrect: "off" }),
@@ -186,5 +190,10 @@ export function SqlEditor({ tab, engine }: { tab: ConsoleTab; engine: Engine }) 
     view.current?.dispatch({ effects: setError.of(errorRange(view.current, run)) });
   }, [run?.id, run?.status]);
 
-  return <div className="editor" ref={host} />;
+  return (
+    <>
+      <CompletionIcons />
+      <div className="editor" ref={host} />
+    </>
+  );
 }

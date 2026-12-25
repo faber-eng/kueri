@@ -97,3 +97,10 @@ export const ENVIRONMENTS: Record<Environment, string> = {
   staging: "Staging",
   prod: "Production",
 };
+
+/** Tabel beserta kolomnya, untuk autocomplete. */
+export interface CatalogTable {
+  name: string;
+  kind: "table" | "view";
+  columns: { name: string; typeName: string; primaryKey: boolean; foreignKey: boolean }[];
+}

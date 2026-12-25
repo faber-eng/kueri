@@ -5,6 +5,7 @@ use crate::model::*;
 use mysql_async::consts::{ColumnFlags, ColumnType, StatusFlags};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Column, Conn, DriverError, Error, Opts, OptsBuilder, SslOpts, Value};
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use tokio::sync::Mutex;
@@ -109,6 +110,52 @@ impl MysqlSession {
             })
             .await
             .map_err(metadata_error)
+    }
+
+    pub async fn catalog(&self, schema: &str) -> Result<Vec<CatalogTable>, AppError> {
+        // Tiga query sederhana lebih cepat daripada satu JOIN antar view information_schema.
+        let relations = self.relations(schema).await?;
+        let mut conn = self.conn.lock().await;
+        let columns: Vec<(String, String, String, bool)> = conn
+            .exec(
+                "SELECT table_name, column_name, column_type, column_key = 'PRI'
+                 FROM information_schema.columns WHERE table_schema = ?
+                 ORDER BY table_name, ordinal_position",
+                (schema,),
+            )
+            .await
+            .map_err(metadata_error)?;
+        let foreign: HashSet<(String, String)> = conn
+            .exec(
+                "SELECT table_name, column_name FROM information_schema.key_column_usage
+                 WHERE table_schema = ? AND referenced_table_name IS NOT NULL",
+                (schema,),
+            )
+            .await
+            .map_err(metadata_error)?
+            .into_iter()
+            .collect();
+
+        let mut by_table: HashMap<String, Vec<CatalogColumn>> = HashMap::new();
+        for (table, name, type_name, primary_key) in columns {
+            let key = (table, name);
+            let foreign_key = foreign.contains(&key);
+            let (table, name) = key;
+            by_table.entry(table).or_default().push(CatalogColumn {
+                name,
+                type_name,
+                primary_key,
+                foreign_key,
+            });
+        }
+        Ok(relations
+            .into_iter()
+            .map(|relation| CatalogTable {
+                columns: by_table.remove(&relation.name).unwrap_or_default(),
+                name: relation.name,
+                kind: relation.kind,
+            })
+            .collect())
     }
 
     pub async fn table_details(&self, schema: &str, table: &str) -> Result<TableDetails, AppError> {

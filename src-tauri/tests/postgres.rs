@@ -535,3 +535,55 @@ async fn kolom_otomatis_dikenali() {
     );
     run(&session, "DROP TABLE kueri_tes_otomatis", 1).await;
 }
+
+/// Ringkas jadi teks: nama tabel, lalu kolomnya dengan tanda * untuk primary key dan > untuk foreign key.
+async fn katalog(session: &Session, schema: &str) -> Vec<String> {
+    let tables = session.catalog(schema).await.unwrap();
+    tables
+        .iter()
+        .map(|table| {
+            let columns: Vec<_> = table
+                .columns
+                .iter()
+                .map(|c| {
+                    let key = if c.primary_key { "*" } else { "" };
+                    let link = if c.foreign_key { ">" } else { "" };
+                    format!("{key}{link}{} {}", c.name, c.type_name)
+                })
+                .collect();
+            format!("{:?} {}({})", table.kind, table.name, columns.join(", "))
+        })
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn katalog_satu_schema_terbaca() {
+    let session = session().await;
+    run(
+        &session,
+        "DROP SCHEMA IF EXISTS kueri_tes_katalog CASCADE",
+        1,
+    )
+    .await;
+    for sql in [
+        "CREATE SCHEMA kueri_tes_katalog",
+        "CREATE TABLE kueri_tes_katalog.a (id int PRIMARY KEY, buang int, \"Nama\" varchar(9))",
+        "ALTER TABLE kueri_tes_katalog.a DROP COLUMN buang",
+        "CREATE TABLE kueri_tes_katalog.b (x int, a_id int REFERENCES kueri_tes_katalog.a, PRIMARY KEY (x, a_id))",
+        "CREATE VIEW kueri_tes_katalog.c AS SELECT x FROM kueri_tes_katalog.b",
+        "CREATE TABLE kueri_tes_katalog.kosong ()",
+    ] {
+        run(&session, sql, 1).await;
+    }
+    assert_eq!(
+        katalog(&session, "kueri_tes_katalog").await,
+        [
+            "Table a(*id integer, Nama varchar(9))",
+            "Table b(*x integer, *>a_id integer)",
+            "View c(x integer)",
+            "Table kosong()",
+        ]
+    );
+    run(&session, "DROP SCHEMA kueri_tes_katalog CASCADE", 1).await;
+}

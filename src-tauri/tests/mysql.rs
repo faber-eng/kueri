@@ -663,3 +663,45 @@ async fn kolom_otomatis_dikenali() {
     );
     exec(&session, "DROP DATABASE kueri_tes_otomatis").await;
 }
+
+/// Ringkas jadi teks: nama tabel, lalu kolomnya dengan tanda * untuk primary key dan > untuk foreign key.
+async fn katalog(session: &Session, schema: &str) -> Vec<String> {
+    let tables = session.catalog(schema).await.unwrap();
+    tables
+        .iter()
+        .map(|table| {
+            let columns: Vec<_> = table
+                .columns
+                .iter()
+                .map(|c| {
+                    let key = if c.primary_key { "*" } else { "" };
+                    let link = if c.foreign_key { ">" } else { "" };
+                    format!("{key}{link}{} {}", c.name, c.type_name)
+                })
+                .collect();
+            format!("{:?} {}({})", table.kind, table.name, columns.join(", "))
+        })
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn katalog_satu_schema_terbaca() {
+    let session = session_with_database("kueri_tes_katalog").await;
+    for sql in [
+        "CREATE TABLE a (id int PRIMARY KEY, Nama varchar(9))",
+        "CREATE TABLE b (x int, a_id int, PRIMARY KEY (x, a_id), FOREIGN KEY (a_id) REFERENCES a (id))",
+        "CREATE VIEW c AS SELECT x FROM b",
+    ] {
+        exec(&session, sql).await;
+    }
+    assert_eq!(
+        katalog(&session, "kueri_tes_katalog").await,
+        [
+            "Table a(*id int, Nama varchar(9))",
+            "Table b(*x int, *>a_id int)",
+            "View c(x int)",
+        ]
+    );
+    exec(&session, "DROP DATABASE kueri_tes_katalog").await;
+}

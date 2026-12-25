@@ -101,6 +101,24 @@ pub struct TableColumn {
     pub has_default: bool,
 }
 
+/// Tabel beserta kolomnya, untuk autocomplete.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogTable {
+    pub name: String,
+    pub kind: RelationKind,
+    pub columns: Vec<CatalogColumn>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogColumn {
+    pub name: String,
+    pub type_name: String,
+    pub primary_key: bool,
+    pub foreign_key: bool,
+}
+
 /// Satu perubahan dari data editor. SQL-nya sama persis dengan yang ditampilkan di preview.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

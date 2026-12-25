@@ -1,3 +1,4 @@
+import { forgetCatalog } from "./catalog";
 import * as api from "./lib/api";
 import { ENGINES, qualifiedName } from "./lib/engines";
 import { missingWhere, statementAt, type Statement } from "./lib/sql";
@@ -100,6 +101,7 @@ function dropConnectionSessions(connectionId: string) {
     if (tab.kind === "table") updateTable(tab.id, { columns: null, rows: null, error: null, total: null });
   }
   dropExplorerSession(connectionId);
+  forgetCatalog(connectionId);
   set((state) => ({ nodes: withoutConnection(state.nodes, connectionId) }));
 }
 
@@ -113,10 +115,10 @@ function withoutConnection<T>(record: Record<string, T>, connectionId: string): 
   return Object.fromEntries(Object.entries(record).filter(([key]) => key.split(SEPARATOR)[0] !== connectionId));
 }
 
-/** Satu session per koneksi, dipakai bersama oleh semua node explorer. */
+/** Satu session per koneksi, dipakai bersama oleh explorer dan autocomplete. */
 const explorerSessions = new Map<string, Promise<string>>();
 
-function explorerSession(connectionId: string): Promise<string> {
+export function explorerSession(connectionId: string): Promise<string> {
   let session = explorerSessions.get(connectionId);
   if (!session) {
     session = api.openSession(connectionId);
@@ -125,7 +127,7 @@ function explorerSession(connectionId: string): Promise<string> {
   return session;
 }
 
-function dropExplorerSession(connectionId: string) {
+export function dropExplorerSession(connectionId: string) {
   const session = explorerSessions.get(connectionId);
   explorerSessions.delete(connectionId);
   session?.then(api.closeSession).catch(() => {});
@@ -193,6 +195,7 @@ export function currentConnectionId(): string | null {
 export function refreshExplorer() {
   const id = currentConnectionId();
   if (!id) return;
+  forgetCatalog(id);
   set((state) => ({
     nodes: withoutConnection(state.nodes, id),
     expanded: { ...state.expanded, [nodeKey([id])]: true },
@@ -319,6 +322,8 @@ export function dropSession(tabId: string) {
 /* ---------- eksekusi ---------- */
 
 let nextRunId = 1;
+/** Statement yang mungkin mengubah struktur tabel, jadi autocomplete harus membacanya lagi. */
+const CHANGES_SCHEMA = /\b(create|alter|drop|rename|commit)\b/i;
 
 function log(tabId: string, ok: boolean, text: string) {
   const at = new Date().toLocaleTimeString("id-ID", { hour12: false }).replaceAll(".", ":");
@@ -388,6 +393,7 @@ export async function runStatement(tabId: string, target: Statement, limit = ROW
       for (const row of event.rows) run.rows.push(row);
       update({ rowCount: run.rows.length });
     });
+    if (CHANGES_SCHEMA.test(target.sql)) forgetCatalog(tab.connectionId);
     await refreshTransaction(tabId, sessionId);
     if (!isCurrent()) return;
     update({ status: "done", summary });
@@ -414,10 +420,12 @@ async function refreshTransaction(tabId: string, sessionId: string) {
 }
 
 export async function endTransaction(tabId: string, commit: boolean) {
-  const sessionId = findConsole(tabId)?.sessionId;
-  if (!sessionId || findConsole(tabId)?.run?.status === "running") return;
+  const tab = findConsole(tabId);
+  const sessionId = tab?.sessionId;
+  if (!sessionId || tab.run?.status === "running") return;
   try {
     await api.endTransaction(sessionId, commit);
+    if (commit) forgetCatalog(tab.connectionId);
     const text = commit ? "Transaksi di-commit." : "Transaksi di-rollback.";
     log(tabId, true, text);
     notify(text);

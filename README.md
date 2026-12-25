@@ -26,6 +26,8 @@ Saat development, macOS bisa meminta izin Keychain lagi setelah kode Rust beruba
 | `Cmd+.` | Batalkan query |
 | `Cmd+T` | Console baru |
 | `Cmd+W` | Tutup console |
+| `Ctrl+Space` atau `Option+I` | Tampilkan saran autocomplete |
+| `Enter` atau `Tab` di daftar saran | Pakai saran terpilih |
 | `Cmd+C` di grid | Salin sel atau baris terpilih |
 | Klik dua kali nama tabel | Buka data tabel |
 | `Enter`, `F2`, atau langsung mengetik | Edit sel terpilih |
@@ -51,6 +53,8 @@ src/
   tableActions.ts  aksi untuk data editor
   lib/             panggilan ke backend, pemecah statement, format
   lib/dialects.ts  keyword SQL untuk editor
+  lib/completion.ts  menentukan saran autocomplete dari posisi kursor
+  catalog.ts       struktur tabel yang disimpan untuk autocomplete
   lib/table.ts     mencatat perubahan dan membuat SQL-nya
   lib/engines.ts   perbedaan antar database yang perlu diketahui UI
   components/      tampilan

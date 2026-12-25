@@ -84,6 +84,7 @@ pub fn run() {
             commands::close_session,
             commands::list_schemas,
             commands::list_relations,
+            commands::load_catalog,
             commands::table_details,
             commands::run_query,
             commands::cancel_query,

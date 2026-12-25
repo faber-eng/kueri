@@ -10,7 +10,7 @@ export interface Statement {
 }
 
 /** Kalau ada string, komentar, atau dollar quote yang dimulai di `i`, kembalikan posisi akhirnya. */
-function skipToken(text: string, i: number, engine: Engine): { end: number; comment: boolean } | null {
+export function skipToken(text: string, i: number, engine: Engine): { end: number; comment: boolean } | null {
   const until = (needle: string, from: number) => {
     const found = text.indexOf(needle, from);
     return found < 0 ? text.length : found + needle.length;

@@ -3,7 +3,8 @@
 use crate::db::Session;
 use crate::error::AppError;
 use crate::model::{
-    Change, Connection, Console, QueryEvent, QuerySummary, Relation, TableDetails, TransactionState,
+    CatalogTable, Change, Connection, Console, QueryEvent, QuerySummary, Relation, TableDetails,
+    TransactionState,
 };
 use crate::secrets;
 use crate::store::Store;
@@ -152,6 +153,15 @@ pub async fn list_relations(
     schema: String,
 ) -> Result<Vec<Relation>> {
     state.session(&session_id)?.relations(&schema).await
+}
+
+#[tauri::command]
+pub async fn load_catalog(
+    state: State<'_, AppState>,
+    session_id: String,
+    schema: String,
+) -> Result<Vec<CatalogTable>> {
+    state.session(&session_id)?.catalog(&schema).await
 }
 
 #[tauri::command]

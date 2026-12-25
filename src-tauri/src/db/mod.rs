@@ -7,8 +7,8 @@ mod sql;
 
 use crate::error::{AppError, ErrorKind};
 use crate::model::{
-    Change, Connection, Engine, QueryEvent, QuerySummary, Relation, SslMode, TableDetails,
-    TransactionState,
+    CatalogTable, Change, Connection, Engine, QueryEvent, QuerySummary, Relation, SslMode,
+    TableDetails, TransactionState,
 };
 use mysql::MysqlSession;
 use postgres::PostgresSession;
@@ -81,6 +81,14 @@ impl Session {
         match self {
             Self::Postgres(session) => session.relations(schema).await,
             Self::Mysql(session) => session.relations(schema).await,
+        }
+    }
+
+    /// Semua tabel dan kolom di satu schema sekaligus, untuk autocomplete.
+    pub async fn catalog(&self, schema: &str) -> Result<Vec<CatalogTable>, AppError> {
+        match self {
+            Self::Postgres(session) => session.catalog(schema).await,
+            Self::Mysql(session) => session.catalog(schema).await,
         }
     }
 

@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AppError,
+  CatalogTable,
   Change,
   Connection,
   Console,
@@ -26,6 +27,9 @@ export const closeSession = (sessionId: string) => invoke<void>("close_session",
 export const listSchemas = (sessionId: string) => invoke<string[]>("list_schemas", { sessionId });
 export const listRelations = (sessionId: string, schema: string) =>
   invoke<Relation[]>("list_relations", { sessionId, schema });
+/** Semua tabel dan kolom di satu schema, untuk autocomplete. */
+export const loadCatalog = (sessionId: string, schema: string) =>
+  invoke<CatalogTable[]>("load_catalog", { sessionId, schema });
 export const tableDetails = (sessionId: string, schema: string, table: string) =>
   invoke<TableDetails>("table_details", { sessionId, schema, table });
 
