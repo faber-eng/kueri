@@ -1283,3 +1283,94 @@ dialog .hints {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* ---------- diagram relasi ---------- */
+.erd {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--editor);
+}
+.erd:focus-visible {
+  outline-offset: -2px;
+}
+.erd .canvas {
+  position: relative;
+  transform-origin: 0 0;
+}
+.erd .canvas > svg {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+}
+.erd .canvas > svg > path {
+  fill: none;
+  stroke: var(--ctl);
+  stroke-width: 1.5;
+}
+.erd marker path {
+  fill: var(--ctl);
+}
+.erd #erd-end-active path {
+  fill: var(--teks);
+}
+.erd .canvas > svg > path.active {
+  stroke: var(--teks);
+  stroke-width: 2;
+}
+.erd .box {
+  position: absolute;
+  border: 1px solid var(--ctl);
+  border-radius: 4px;
+  background: var(--panel);
+  font-family: var(--mono);
+}
+.erd .box.external {
+  border-style: dashed;
+}
+.erd .box.linked {
+  border-color: var(--teks);
+}
+.erd .box button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 3px 3px 0 0;
+  background: var(--select);
+  font: 600 13px/20px var(--mono);
+}
+.erd .box ul {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+.erd .box li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  padding: 0 10px;
+}
+.erd .box li svg {
+  width: 14px;
+  height: 14px;
+  margin: 0 1px;
+}
+.erd .box span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.erd .box small {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--redup);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

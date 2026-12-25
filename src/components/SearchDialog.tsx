@@ -4,6 +4,7 @@ import {
   Columns,
   Database,
   Eye,
+  Graph,
   FileSql,
   MagnifyingGlass,
   Plus,
@@ -15,9 +16,10 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { activateTab, currentConnectionId, findConnection, newConsole, openDialog, refreshExplorer, showHistory } from "../actions";
 import { openCatalog } from "../catalog";
+import { ENGINES } from "../lib/engines";
 import { search, type Searchable } from "../lib/search";
 import type { CatalogTable } from "../lib/types";
-import { openDdl } from "../objectActions";
+import { openDdl, openErd } from "../objectActions";
 import { setLayout, useApp } from "../store";
 import { openTable } from "../tableActions";
 import { Modal } from "./Modal";
@@ -62,6 +64,11 @@ export function SearchDialog() {
       action("Tambah koneksi", Plus, () => openDialog({ kind: "connection", id: null })),
       ...(connections.length
         ? [
+            ...(connection
+              ? [...new Set([ENGINES[connection.engine].defaultSchema(connection), ...tables.map(({ schema }) => schema)])]
+                  .filter(Boolean)
+                  .map((schema) => action(`Diagram relasi ${schema}`, Graph, () => openErd(connection.id, schema)))
+              : []),
             action("Riwayat query", ClockCounterClockwise, showHistory),
             action("Muat ulang schema", ArrowClockwise, refreshExplorer),
             action("Tampilkan atau sembunyikan explorer", SidebarSimple, () =>
@@ -70,7 +77,7 @@ export function SearchDialog() {
           ]
         : []),
     ];
-  }, [tabs, connections]);
+  }, [tabs, connections, connection, tables]);
 
   const objects = useMemo(() => {
     if (!connection) return [];

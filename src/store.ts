@@ -105,7 +105,12 @@ export interface DdlTab extends ObjectBase {
   table: string;
 }
 
-export type ObjectTab = DdlTab;
+/** Diagram relasi satu schema. */
+export interface ErdTab extends ObjectBase {
+  kind: "erd";
+}
+
+export type ObjectTab = DdlTab | ErdTab;
 export type Tab = ConsoleTab | TableTab | ObjectTab;
 
 /** Isi satu node explorer. Dimuat saat node pertama kali dibuka. */

@@ -1,4 +1,4 @@
-import { Eye, FileSql, Plus, Table, TerminalWindow, X, type Icon } from "@phosphor-icons/react";
+import { Eye, FileSql, Graph, Plus, Table, TerminalWindow, X, type Icon } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { activateTab, hasUnsavedWork, newConsole, requestCloseTab } from "../actions";
@@ -7,10 +7,11 @@ import { IconButton } from "./IconButton";
 
 export function iconOf(tab: Tab): Icon {
   if (tab.kind === "table") return tab.view ? Eye : Table;
-  return { console: TerminalWindow, ddl: FileSql }[tab.kind];
+  return { console: TerminalWindow, ddl: FileSql, erd: Graph }[tab.kind];
 }
 function titleOf(tab: Tab): string {
   if (tab.kind === "console") return tab.name;
+  if (tab.kind === "erd") return `Diagram relasi ${tab.schema}`;
   const title = `${tab.schema}.${tab.table}`;
   if (tab.kind === "ddl") return `DDL ${title}`;
   // Satu tabel bisa terbuka dua kali dengan filter berbeda.

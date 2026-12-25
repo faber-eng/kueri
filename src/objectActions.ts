@@ -1,6 +1,7 @@
 import { explorerSession, dropExplorerSession } from "./actions";
 import * as api from "./lib/api";
-import { useApp, type DdlTab, type ObjectTab } from "./store";
+import type { CatalogTable, ForeignKey } from "./lib/types";
+import { useApp, type DdlTab, type ErdTab, type ObjectTab } from "./store";
 
 /** Tab yang hanya menampilkan struktur, jadi cukup memakai session milik explorer. */
 
@@ -31,8 +32,31 @@ export function openDdl(connectionId: string, schema: string, table: string) {
   void loadObject(same.id);
 }
 
+export interface ErdData {
+  tables: CatalogTable[];
+  foreignKeys: ForeignKey[];
+}
+
+export function openErd(connectionId: string, schema: string) {
+  const same = useApp
+    .getState()
+    .tabs.find((tab): tab is ErdTab => tab.kind === "erd" && tab.connectionId === connectionId && tab.schema === schema);
+  if (!same) return show({ kind: "erd", ...newObjectTab(connectionId, `${schema} (relasi)`), schema });
+  useApp.setState({ activeTab: same.id });
+  void loadObject(same.id);
+}
+
+async function read(session: string, tab: ObjectTab): Promise<string | ErdData> {
+  if (tab.kind === "ddl") return api.tableDdl(session, tab.schema, tab.table);
+  const [tables, foreignKeys] = await Promise.all([
+    api.loadCatalog(session, tab.schema),
+    api.foreignKeys(session, tab.schema, null),
+  ]);
+  return { tables, foreignKeys };
+}
+
 export async function loadObject(id: string) {
-  const find = () => useApp.getState().tabs.find((tab): tab is ObjectTab => tab.id === id && tab.kind === "ddl");
+  const find = () => useApp.getState().tabs.find((tab): tab is ObjectTab => tab.id === id && (tab.kind === "ddl" || tab.kind === "erd"));
   const tab = find();
   if (!tab) return;
   const update = (loaded: ObjectTab["loaded"]) =>
@@ -45,7 +69,7 @@ export async function loadObject(id: string) {
   const isCurrent = () => find()?.loaded === loading;
   try {
     const session = await explorerSession(tab.connectionId);
-    const data = await api.tableDdl(session, tab.schema, tab.table);
+    const data = await read(session, tab);
     if (isCurrent()) update({ status: "ready", data });
   } catch (reason) {
     const error = api.toAppError(reason);

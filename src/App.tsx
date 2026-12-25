@@ -7,6 +7,7 @@ import { ConfirmRunDialog } from "./components/ConfirmRunDialog";
 import { ConnectionDialog } from "./components/ConnectionDialog";
 import { ConsoleView } from "./components/ConsoleView";
 import { DdlView } from "./components/DdlView";
+import { ErdView } from "./components/ErdView";
 import { Explorer } from "./components/Explorer";
 import { ExportDialog } from "./components/ExportDialog";
 import { ImportDialog } from "./components/ImportDialog";
@@ -147,7 +148,8 @@ export function App() {
 function TabContent({ tab }: { tab: Tab }) {
   if (tab.kind === "console") return <ConsoleView tab={tab} />;
   if (tab.kind === "table") return <TableView tab={tab} />;
-  return <DdlView tab={tab} />;
+  if (tab.kind === "ddl") return <DdlView tab={tab} />;
+  return <ErdView tab={tab} />;
 }
 
 function Starting() {

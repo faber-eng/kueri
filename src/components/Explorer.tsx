@@ -6,6 +6,7 @@ import {
   Eye,
   FileSql,
   FolderSimple,
+  Graph,
   Key,
   LinkSimple,
   ListNumbers,
@@ -19,7 +20,7 @@ import {
   type Icon,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { openDdl } from "../objectActions";
+import { openDdl, openErd } from "../objectActions";
 import { openTable } from "../tableActions";
 import { loadNode, newConsole, nodeKey, openDialog, previewTable, refreshExplorer, toggleNode } from "../actions";
 import type { Connection, Relation, TableDetails } from "../lib/types";
@@ -95,7 +96,19 @@ function ConnectionNode({ connection }: { connection: Connection }) {
 
 function SchemaNode({ path }: { path: string[] }) {
   return (
-    <Branch path={path} icon={FolderSimple} label={path[1]}>
+    <Branch
+      path={path}
+      icon={FolderSimple}
+      label={path[1]}
+      extra={
+        <IconButton
+          icon={Graph}
+          label={`Diagram relasi ${path[1]}`}
+          className="hover"
+          onClick={() => openErd(path[0], path[1])}
+        />
+      }
+    >
       <Loaded path={path} empty="Schema ini belum punya tabel.">
         {(relations: Relation[]) =>
           relations.map((relation) => (

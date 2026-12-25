@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 /* ---------- server SSH kecil ---------- */
@@ -93,16 +93,42 @@ impl server::Handler for Server {
             return Ok(());
         }
         match TcpStream::connect((host, port as u16)).await {
-            Ok(mut target) => {
+            Ok(target) => {
                 reply.accept().await;
-                tokio::spawn(async move {
-                    let _ = copy_bidirectional(&mut channel.into_stream(), &mut target).await;
-                });
+                tokio::spawn(relay(channel, target));
             }
             Err(_) => reply.reject(ChannelOpenFailure::ConnectFailed).await,
         }
         Ok(())
     }
+}
+
+/// Teruskan dua arah. Jawaban dari tujuan selalu dibaca sampai habis dan ditampung dulu: russh berhenti
+/// membaca seluruh koneksi SSH selama satu channel penuh, jadi tanpa ini server dan tujuannya bisa
+/// saling menunggu selamanya.
+async fn relay(channel: Channel<Msg>, target: TcpStream) {
+    let (mut from_client, mut to_client) = tokio::io::split(channel.into_stream());
+    let (mut from_target, mut to_target) = target.into_split();
+    let (store, mut stored) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    let upload = async move {
+        let _ = tokio::io::copy(&mut from_client, &mut to_target).await;
+        let _ = to_target.shutdown().await;
+    };
+    let collect = async move {
+        let mut buffer = vec![0; 32 * 1024];
+        while let Ok(count @ 1..) = from_target.read(&mut buffer).await {
+            let _ = store.send(buffer[..count].to_vec());
+        }
+    };
+    let download = async move {
+        while let Some(bytes) = stored.recv().await {
+            if to_client.write_all(&bytes).await.is_err() {
+                return;
+            }
+        }
+        let _ = to_client.shutdown().await;
+    };
+    tokio::join!(upload, collect, download);
 }
 
 /// Hasilnya port server, dan jumlah koneksi SSH yang masih terbuka.
@@ -192,6 +218,28 @@ async fn wait_until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+/// Dua koneksi sekaligus lewat satu tunnel, dengan isi yang lebih besar dari satu jendela SSH.
+async fn transfer(port: u16) {
+    let send = |byte: u8| async move {
+        let socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (mut from, mut to) = socket.into_split();
+        let sent = vec![byte; 5_000_000];
+        let expected = sent.clone();
+        let writer = tokio::spawn(async move {
+            to.write_all(&sent).await.unwrap();
+            to.shutdown().await.unwrap();
+        });
+        let mut received = Vec::new();
+        from.read_to_end(&mut received).await.unwrap();
+        writer.await.unwrap();
+        assert!(received == expected);
+    };
+    let both = async { tokio::join!(send(1), send(2)) };
+    tokio::time::timeout(Duration::from_secs(20), both)
+        .await
+        .expect("transfer macet");
+}
+
 #[tokio::test]
 async fn password_dan_isi_tunnel() {
     for login in [Login::Password, Login::Interactive] {
@@ -205,27 +253,7 @@ async fn password_dan_isi_tunnel() {
         let tunnel = Tunnel::open(&config, Some("rahasia"), &files, "127.0.0.1", echo().await)
             .await
             .unwrap();
-        // Dua koneksi sekaligus, dengan isi yang lebih besar dari satu jendela SSH.
-        let send = |byte: u8| {
-            let port = tunnel.port;
-            async move {
-                let (mut from, mut to) = TcpStream::connect(("127.0.0.1", port))
-                    .await
-                    .unwrap()
-                    .into_split();
-                let sent = vec![byte; 5_000_000];
-                let expected = sent.clone();
-                let writer = tokio::spawn(async move {
-                    to.write_all(&sent).await.unwrap();
-                    to.shutdown().await.unwrap();
-                });
-                let mut received = Vec::new();
-                from.read_to_end(&mut received).await.unwrap();
-                writer.await.unwrap();
-                assert!(received == expected);
-            }
-        };
-        tokio::join!(send(1), send(2));
+        transfer(tunnel.port).await;
 
         let local = tunnel.port;
         drop(tunnel);
@@ -452,5 +480,19 @@ async fn agent_dan_key_yang_salah() {
     );
     let missing = failure(Some("/tidak/ada".into()), None).await;
     assert!(missing.contains("tidak terbaca"));
+    std::fs::remove_file(&files[0]).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "butuh sshd"]
+async fn transfer_besar_lewat_sshd() {
+    let config = sshd(SshAuth::Key);
+    let files = trusted(&config).await;
+    let passphrase = env("KUERI_TEST_SSH_PASSPHRASE", "");
+    let target = echo().await;
+    for _ in 0..5 {
+        let tunnel = Tunnel::open(&config, Some(&passphrase), &files, "127.0.0.1", target);
+        transfer(tunnel.await.unwrap().port).await;
+    }
     std::fs::remove_file(&files[0]).unwrap();
 }
