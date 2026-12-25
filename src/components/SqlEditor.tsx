@@ -14,11 +14,11 @@ import {
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
-import { cursors, editTab, runAtCursor } from "../actions";
+import { cursors, editTab, findConsole, runAtCursor } from "../actions";
 import { dialects } from "../lib/dialects";
 import { statementAt } from "../lib/sql";
 import type { Engine } from "../lib/types";
-import { useApp, type Run, type Tab } from "../store";
+import { useApp, type Run, type ConsoleTab } from "../store";
 
 /** Jenis database milik tab. Bisa berubah kalau tab dipindah ke koneksi lain. */
 const engineOf = Facet.define<Engine, Engine>({ combine: (values) => values[0] ?? "postgres" });
@@ -121,14 +121,14 @@ function errorRange(view: EditorView, run: Run | null) {
 const states = new Map<string, EditorState>();
 let active: { tabId: string; view: EditorView } | null = null;
 
-export function goToError(tab: Tab) {
+export function goToError(tab: ConsoleTab) {
   const range = active?.tabId === tab.id ? errorRange(active.view, tab.run) : null;
   if (!range) return;
   active!.view.dispatch({ selection: { anchor: range.from, head: range.to }, scrollIntoView: true });
   active!.view.focus();
 }
 
-export function SqlEditor({ tab, engine }: { tab: Tab; engine: Engine }) {
+export function SqlEditor({ tab, engine }: { tab: ConsoleTab; engine: Engine }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const { id, run } = tab;
@@ -140,7 +140,7 @@ export function SqlEditor({ tab, engine }: { tab: Tab; engine: Engine }) {
     };
     const create = () =>
       EditorState.create({
-        doc: useApp.getState().tabs.find((item) => item.id === id)?.content ?? "",
+        doc: findConsole(id)?.content ?? "",
         extensions: [
           lineNumbers(),
           history(),

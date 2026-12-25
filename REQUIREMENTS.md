@@ -81,12 +81,12 @@ Prinsip:
 - [x] Komponen UI tidak punya logika khusus MySQL. Perbedaannya terkumpul di `src/lib/engines.ts` dan pemecah statement di `src/lib/sql.ts`
 
 ### Data editor
-- [ ] Filter `WHERE` dan `ORDER BY` di atas grid
-- [ ] Pagination
-- [ ] Edit, tambah, dan hapus baris
-- [ ] Preview SQL sebelum submit
-- [ ] Submit dalam satu transaksi
-- [ ] Tabel tanpa primary key menjadi read-only
+- [x] Filter `WHERE` dan `ORDER BY` di atas grid, urutan juga bisa lewat judul kolom
+- [x] Pagination, 100 baris per halaman
+- [x] Edit, tambah, dan hapus baris, dengan undo
+- [x] Preview SQL sebelum submit
+- [x] Submit dalam satu transaksi
+- [x] Tabel tanpa primary key, view, dan koneksi read-only tidak bisa diedit
 
 ### Transaksi
 - [x] Mode Auto/Manual, diingat per console
@@ -149,6 +149,11 @@ Prinsip:
 - **Hasil besar di dalam transaksi PostgreSQL dibaca lewat cursor**, karena menghentikan query di tengah jalan akan menggagalkan seluruh transaksi. MySQL tidak punya masalah ini.
 - **Satu statement gagal** membuat transaksi PostgreSQL hanya bisa di-rollback, sedangkan di MySQL transaksinya tetap bisa dilanjutkan. UI menampilkan apa adanya.
 - **DDL di MySQL tidak bisa di-rollback** dan ikut meng-commit perubahan sebelumnya. Kueri memberi tahu setelah statement-nya jalan.
+- **SQL dari data editor dibuat di satu tempat**, yaitu `src/lib/table.ts`. Yang tampil di preview adalah teks yang sama persis dengan yang dijalankan.
+- **`UPDATE` dan `DELETE` dari data editor harus mengenai tepat satu baris.** Kalau tidak, misalnya karena barisnya sudah dihapus orang lain, seluruh submit dibatalkan.
+- **Perubahan dari orang lain di sel yang sama akan tertimpa**, karena baris dicari lewat primary key saja, tanpa membandingkan isi lamanya.
+- **Jumlah total baris dihitung hanya kalau diminta**, karena `count(*)` bisa lama di tabel besar.
+- **Tab data tabel tidak disimpan**, jadi tidak terbuka lagi setelah app ditutup.
 - **Posisi error di MySQL ditebak dari pesannya**, karena server tidak mengirim posisi. Kalau ada lebih dari satu kemungkinan, tidak ada yang ditandai.
 - **`CALL` di MySQL** bisa menghasilkan beberapa hasil, dan yang ditampilkan hanya yang pertama.
 - **Mode read-only ditegakkan server** lewat `default_transaction_read_only` di PostgreSQL dan `SET SESSION TRANSACTION READ ONLY` di MySQL. Ini pagar untuk salah ketik, karena masih bisa dimatikan dengan `SET`. Untuk production, tetap pakai user database yang memang read-only.

@@ -27,6 +27,11 @@ Saat development, macOS bisa meminta izin Keychain lagi setelah kode Rust beruba
 | `Cmd+T` | Console baru |
 | `Cmd+W` | Tutup console |
 | `Cmd+C` di grid | Salin sel atau baris terpilih |
+| Klik dua kali nama tabel | Buka data tabel |
+| `Enter`, `F2`, atau langsung mengetik | Edit sel terpilih |
+| `Shift+Enter` saat mengedit sel | Baris baru |
+| `Cmd+Backspace` di data tabel | Tandai baris untuk dihapus |
+| `Cmd+Enter` di data tabel | Preview SQL, lalu submit |
 | `Esc` lalu `Tab` | Keluar dari editor lewat keyboard |
 
 ## Struktur
@@ -42,9 +47,11 @@ src-tauri/src/
   secrets.rs       password di Keychain
 src/
   store.ts         state aplikasi
-  actions.ts       semua aksi yang mengubah state
+  actions.ts       aksi untuk koneksi, explorer, dan console
+  tableActions.ts  aksi untuk data editor
   lib/             panggilan ke backend, pemecah statement, format
   lib/dialects.ts  keyword SQL untuk editor
+  lib/table.ts     mencatat perubahan dan membuat SQL-nya
   lib/engines.ts   perbedaan antar database yang perlu diketahui UI
   components/      tampilan
 ```

@@ -1,11 +1,11 @@
 import { ArrowCounterClockwise, Check, Database, Play, Stop } from "@phosphor-icons/react";
 import { cancelRun, endTransaction, runAtCursor, setManual, setTabConnection } from "../actions";
-import { setLayout, useApp, type Tab } from "../store";
+import { setLayout, useApp, type ConsoleTab } from "../store";
 import { ResultPanel } from "./ResultPanel";
 import { Splitter } from "./Splitter";
 import { SqlEditor } from "./SqlEditor";
 
-export function ConsoleView({ tab }: { tab: Tab }) {
+export function ConsoleView({ tab }: { tab: ConsoleTab }) {
   const connections = useApp((state) => state.connections);
   const layout = useApp((state) => state.layout);
   const engine = connections.find((connection) => connection.id === tab.connectionId)?.engine ?? "postgres";

@@ -9,9 +9,12 @@ import { Explorer } from "./components/Explorer";
 import { IconButton } from "./components/IconButton";
 import { QuitDialog } from "./components/QuitDialog";
 import { Splitter } from "./components/Splitter";
+import { SubmitDialog } from "./components/SubmitDialog";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
-import { setLayout, useApp } from "./store";
+import { TableView } from "./components/TableView";
+import { setLayout, useApp, type Tab } from "./store";
+import { cancelTableWork, watchUnsubmitted } from "./tableActions";
 
 export function App() {
   const status = useApp((state) => state.status);
@@ -22,6 +25,7 @@ export function App() {
     (state) => state.connections.find((connection) => connection.id === tab?.connectionId)?.environment,
   );
 
+  useEffect(watchUnsubmitted, []);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.metaKey || event.altKey || event.ctrlKey || useApp.getState().dialog) return;
@@ -35,7 +39,8 @@ export function App() {
       } else if (event.key === ".") {
         event.preventDefault();
         const active = useApp.getState().activeTab;
-        if (active) void cancelRun(active);
+        // Hanya salah satu yang cocok dengan jenis tabnya, yang lain tidak melakukan apa-apa.
+        if (active) void Promise.all([cancelRun(active), cancelTableWork(active)]);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -60,6 +65,7 @@ export function App() {
             icon={Rows}
             label="Tampilkan panel hasil"
             aria-pressed={layout.results}
+            disabled={tab?.kind === "table"}
             onClick={() => setLayout({ results: !layout.results })}
           />
         </div>
@@ -78,16 +84,21 @@ export function App() {
         )}
         <main className="work">
           <TabBar />
-          {tab ? <ConsoleView key={tab.id} tab={tab} /> : status === "ready" ? <NoTab /> : <Starting />}
+          {tab ? <TabContent key={tab.id} tab={tab} /> : status === "ready" ? <NoTab /> : <Starting />}
         </main>
       </div>
       <StatusBar />
       {dialog?.kind === "connection" && <ConnectionDialog key={dialog.id ?? "baru"} id={dialog.id} />}
       {dialog?.kind === "closeTab" && <CloseTabDialog id={dialog.id} />}
       {dialog?.kind === "confirmRun" && <ConfirmRunDialog {...dialog} />}
+      {dialog?.kind === "submit" && <SubmitDialog tabId={dialog.tabId} />}
       {dialog?.kind === "quit" && <QuitDialog />}
     </div>
   );
+}
+
+function TabContent({ tab }: { tab: Tab }) {
+  return tab.kind === "console" ? <ConsoleView tab={tab} /> : <TableView tab={tab} />;
 }
 
 function Starting() {

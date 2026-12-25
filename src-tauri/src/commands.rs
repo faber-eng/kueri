@@ -3,11 +3,12 @@
 use crate::db::Session;
 use crate::error::AppError;
 use crate::model::{
-    Connection, Console, QueryEvent, QuerySummary, Relation, TableDetails, TransactionState,
+    Change, Connection, Console, QueryEvent, QuerySummary, Relation, TableDetails, TransactionState,
 };
 use crate::secrets;
 use crate::store::Store;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
@@ -17,8 +18,10 @@ type Result<T> = std::result::Result<T, AppError>;
 
 pub struct AppState {
     store: Mutex<Store>,
-    /// Satu session per console, ditambah satu per koneksi untuk explorer.
+    /// Satu session per tab, ditambah satu per koneksi untuk explorer.
     sessions: Mutex<HashMap<String, Arc<Session>>>,
+    /// Masih ada perubahan di data editor yang belum di-submit.
+    unsubmitted: AtomicBool,
 }
 
 impl AppState {
@@ -26,10 +29,16 @@ impl AppState {
         Self {
             store: Mutex::new(store),
             sessions: Mutex::default(),
+            unsubmitted: AtomicBool::new(false),
         }
     }
 
-    pub fn has_open_transaction(&self) -> bool {
+    /// Ada perubahan yang akan hilang kalau app ditutup sekarang.
+    pub fn has_unsaved_work(&self) -> bool {
+        self.unsubmitted.load(Ordering::Relaxed) || self.has_open_transaction()
+    }
+
+    fn has_open_transaction(&self) -> bool {
         self.sessions
             .lock()
             .unwrap()
@@ -179,6 +188,21 @@ pub async fn run_query(
 #[tauri::command]
 pub async fn cancel_query(state: State<'_, AppState>, session_id: String) -> Result<()> {
     state.session(&session_id)?.cancel().await
+}
+
+#[tauri::command]
+pub async fn apply_changes(
+    state: State<'_, AppState>,
+    session_id: String,
+    changes: Vec<Change>,
+) -> Result<()> {
+    state.session(&session_id)?.apply(&changes).await
+}
+
+/// Perubahan di data editor hanya ada di UI, jadi UI yang memberi tahu kalau masih ada.
+#[tauri::command]
+pub fn set_unsubmitted(state: State<AppState>, unsubmitted: bool) {
+    state.unsubmitted.store(unsubmitted, Ordering::Relaxed);
 }
 
 #[tauri::command]

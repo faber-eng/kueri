@@ -1,5 +1,5 @@
 use super::sql::{is_plain_read, transaction_change};
-use super::{BATCH, busy, read_ca};
+use super::{BATCH, busy, check_single_row, failed_change, read_ca};
 use crate::error::{AppError, ErrorKind};
 use crate::model::*;
 use mysql_async::consts::{ColumnFlags, ColumnType, StatusFlags};
@@ -116,7 +116,9 @@ impl MysqlSession {
             "SELECT c.column_name, c.column_type, c.is_nullable = 'YES', c.column_key = 'PRI',
                 EXISTS (SELECT 1 FROM information_schema.key_column_usage k
                         WHERE k.table_schema = c.table_schema AND k.table_name = c.table_name
-                          AND k.column_name = c.column_name AND k.referenced_table_name IS NOT NULL)
+                          AND k.column_name = c.column_name AND k.referenced_table_name IS NOT NULL),
+                COALESCE(c.generation_expression, '') <> '',
+                c.column_default IS NOT NULL OR c.extra LIKE '%auto_increment%' OR c.extra LIKE '%DEFAULT_GENERATED%'
             FROM information_schema.columns c
             WHERE c.table_schema = ? AND c.table_name = ?
             ORDER BY c.ordinal_position";
@@ -147,12 +149,16 @@ impl MysqlSession {
             .exec_map(
                 columns,
                 params,
-                |(name, type_name, nullable, primary_key, foreign_key)| TableColumn {
-                    name,
-                    type_name,
-                    nullable,
-                    primary_key,
-                    foreign_key,
+                |(name, type_name, nullable, primary_key, foreign_key, generated, has_default)| {
+                    TableColumn {
+                        name,
+                        type_name,
+                        nullable,
+                        primary_key,
+                        foreign_key,
+                        generated,
+                        has_default,
+                    }
                 },
             )
             .await
@@ -288,6 +294,30 @@ impl MysqlSession {
         result.map_err(|error| AppError::from_mysql(error, sql))
     }
 
+    pub async fn apply(&self, changes: &[Change]) -> Result<(), AppError> {
+        let mut conn = self.conn.try_lock().map_err(|_| busy())?;
+        // Backslash di dalam string harus dibaca sebagai escape, seperti yang diasumsikan pembuat SQL-nya.
+        for sql in [
+            "SET SESSION sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '')",
+            "START TRANSACTION",
+        ] {
+            conn.query_drop(sql).await.map_err(metadata_error)?;
+        }
+        let mut result = Ok(());
+        for change in changes {
+            result = apply_one(&mut conn, change)
+                .await
+                .map_err(|error| failed_change(error, change));
+            if result.is_err() {
+                break;
+            }
+        }
+        let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        let ended = conn.query_drop(end).await;
+        self.read_transaction(&mut conn).await;
+        result.and(ended.map_err(|error| AppError::from_mysql(error, end)))
+    }
+
     async fn execute(
         &self,
         conn: &mut Conn,
@@ -383,6 +413,19 @@ impl MysqlSession {
             .map_err(error)?;
         conn.disconnect().await.map_err(error)
     }
+}
+
+async fn apply_one(conn: &mut Conn, change: &Change) -> Result<(), AppError> {
+    conn.query_drop(&change.sql)
+        .await
+        .map_err(|error| AppError::from_mysql(error, &change.sql))?;
+    // MySQL hanya menghitung baris yang nilainya benar-benar berubah. Baris yang cocok tapi isinya
+    // sudah sama hanya terlihat dari info "Rows matched: 1  Changed: 0", di angka pertamanya.
+    let matched = conn
+        .info()
+        .split(|c: char| !c.is_ascii_digit())
+        .find_map(|number| number.parse().ok());
+    check_single_row(change, matched.unwrap_or(conn.affected_rows()))
 }
 
 fn metadata_error(error: Error) -> AppError {

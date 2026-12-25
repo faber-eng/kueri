@@ -13,15 +13,15 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { MORE_ROW_LIMIT, cancelRun, describe, notify, runStatement, setPane } from "../actions";
+import { MORE_ROW_LIMIT, cancelRun, copyText, describe, runStatement, setPane } from "../actions";
 import { formatNumber, formatSeconds } from "../lib/format";
-import type { Run, Tab } from "../store";
+import type { ConsoleTab, Run } from "../store";
 import { useApp } from "../store";
 import { IconButton } from "./IconButton";
 import { ResultGrid, type GridHandle } from "./ResultGrid";
 import { errorOffset, goToError } from "./SqlEditor";
 
-export function ResultPanel({ tab, height }: { tab: Tab; height: number }) {
+export function ResultPanel({ tab, height }: { tab: ConsoleTab; height: number }) {
   const grid = useRef<GridHandle>(null);
   const [hasSelection, setHasSelection] = useState(false);
   const { run, pane } = tab;
@@ -50,11 +50,7 @@ export function ResultPanel({ tab, height }: { tab: Tab; height: number }) {
               disabled={!hasSelection}
               onClick={() => {
                 const text = grid.current?.selectedText();
-                if (text == null) return;
-                navigator.clipboard.writeText(text).then(
-                  () => notify("Disalin."),
-                  () => notify("Clipboard tidak bisa diakses."),
-                );
+                if (text != null) void copyText(text);
               }}
             />
           </>
@@ -71,7 +67,8 @@ export function ResultPanel({ tab, height }: { tab: Tab; height: number }) {
             columns={run.columns}
             rows={run.rows}
             rowCount={run.rowCount}
-            onSelectionChange={setHasSelection}
+            onSelectionChange={(selection) => setHasSelection(selection !== null)}
+            empty="Query berhasil, tapi tidak ada baris yang cocok."
           />
         </>
       ) : (
@@ -81,7 +78,7 @@ export function ResultPanel({ tab, height }: { tab: Tab; height: number }) {
   );
 }
 
-function Truncated({ tab, run }: { tab: Tab; run: Run }) {
+function Truncated({ tab, run }: { tab: ConsoleTab; run: Run }) {
   const canLoadMore = run.summary!.canLoadMore && run.rowCount < MORE_ROW_LIMIT;
   return (
     <div className="banner">
@@ -102,7 +99,7 @@ function Truncated({ tab, run }: { tab: Tab; run: Run }) {
   );
 }
 
-function RunMessage({ tab }: { tab: Tab }) {
+function RunMessage({ tab }: { tab: ConsoleTab }) {
   const run = tab.run;
   const connection = useApp((state) => state.connections.find((item) => item.id === tab.connectionId)?.name);
 
@@ -176,7 +173,7 @@ function Elapsed({ since }: { since: number }) {
   return <span className="mono">{formatSeconds(Math.max(0, now - since))}</span>;
 }
 
-function Output({ tab }: { tab: Tab }) {
+function Output({ tab }: { tab: ConsoleTab }) {
   const list = useRef<HTMLOListElement>(null);
   // Pakai kurung kurawal: scrollTo bisa mengembalikan Promise, dan React menganggapnya fungsi cleanup.
   useEffect(() => {

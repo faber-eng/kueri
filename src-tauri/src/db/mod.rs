@@ -6,8 +6,10 @@ mod postgres;
 mod sql;
 
 use crate::error::{AppError, ErrorKind};
-use crate::model::TransactionState;
-use crate::model::{Connection, Engine, QueryEvent, QuerySummary, Relation, SslMode, TableDetails};
+use crate::model::{
+    Change, Connection, Engine, QueryEvent, QuerySummary, Relation, SslMode, TableDetails,
+    TransactionState,
+};
 use mysql::MysqlSession;
 use postgres::PostgresSession;
 use std::time::Duration;
@@ -119,6 +121,14 @@ impl Session {
         }
     }
 
+    /// Jalankan semua perubahan dalam satu transaksi. Kalau satu gagal, tidak ada yang tersimpan.
+    pub async fn apply(&self, changes: &[Change]) -> Result<(), AppError> {
+        match self {
+            Self::Postgres(session) => session.apply(changes).await,
+            Self::Mysql(session) => session.apply(changes).await,
+        }
+    }
+
     /// Hentikan query yang sedang berjalan. Aman dipanggil saat tidak ada query.
     pub async fn cancel(&self) -> Result<(), AppError> {
         match self {
@@ -139,6 +149,37 @@ async fn server_speaks_first(connection: &Connection) -> bool {
         tokio::time::timeout(Duration::from_secs(1), greeting).await,
         Ok(Some(_))
     )
+}
+
+/// Baris yang diedit sudah dihapus orang lain, primary key-nya berubah, atau ditahan trigger.
+fn check_single_row(change: &Change, affected: u64) -> Result<(), AppError> {
+    match affected {
+        1 => Ok(()),
+        _ if !change.single_row => Ok(()),
+        0 => Err(AppError::app(
+            "Barisnya tidak ditemukan. Mungkin sudah diubah atau dihapus dari tempat lain.",
+        )),
+        count => Err(AppError::app(format!(
+            "Perubahan ini mengenai {count} baris, padahal seharusnya satu."
+        ))),
+    }
+}
+
+/// Sebutkan statement mana yang menggagalkan semuanya.
+fn failed_change(error: AppError, change: &Change) -> AppError {
+    if matches!(error.kind, ErrorKind::Connection | ErrorKind::Cancelled) {
+        return error;
+    }
+    let server_detail = error.detail.map(|text| format!("{text} "));
+    AppError {
+        position: None,
+        detail: Some(format!(
+            "{}Gagal di: {}",
+            server_detail.unwrap_or_default(),
+            change.sql
+        )),
+        ..error
+    }
 }
 
 fn busy() -> AppError {

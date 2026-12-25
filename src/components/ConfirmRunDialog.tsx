@@ -12,9 +12,9 @@ interface Props {
 }
 
 export function ConfirmRunDialog({ tabId, statement, verb }: Props) {
-  const tab = useApp((state) => state.tabs.find((item) => item.id === tabId));
+  const tab = useApp((state) => state.tabs.find((item) => item.id === tabId && item.kind === "console"));
   const connection = useApp((state) => state.connections.find((item) => item.id === tab?.connectionId));
-  if (!tab || !connection) return null;
+  if (tab?.kind !== "console" || !connection) return null;
   return (
     <Modal icon={Warning} title={`${verb} tanpa WHERE`} environment={connection.environment}>
       <div className="content">

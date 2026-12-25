@@ -1,5 +1,15 @@
 import { create } from "zustand";
-import type { AppError, Connection, Console, QuerySummary, ResultColumn, Row, TransactionState } from "./lib/types";
+import type { Changes, View } from "./lib/table";
+import type {
+  AppError,
+  Connection,
+  Console,
+  QuerySummary,
+  ResultColumn,
+  Row,
+  TableColumn,
+  TransactionState,
+} from "./lib/types";
 import type { Statement, UnsafeVerb } from "./lib/sql";
 
 export interface Run {
@@ -24,13 +34,48 @@ export interface LogEntry {
   text: string;
 }
 
-export interface Tab extends Console {
+export interface ConsoleTab extends Console {
+  kind: "console";
   sessionId: string | null;
   run: Run | null;
   transaction: TransactionState;
   pane: "hasil" | "output";
   log: LogEntry[];
 }
+
+/** Tab berisi data satu tabel. Tidak disimpan, jadi hilang saat app ditutup. */
+export interface TableTab {
+  kind: "table";
+  id: string;
+  connectionId: string;
+  name: string;
+  position: number;
+  sessionId: string | null;
+  /** Selalu none: submit membuka dan menutup transaksinya sendiri. */
+  transaction: TransactionState;
+  schema: string;
+  table: string;
+  view: boolean;
+  /** Struktur tabel. null sampai pertama kali dimuat. */
+  columns: TableColumn[] | null;
+  resultColumns: ResultColumn[];
+  rows: Row[] | null;
+  /** Filter, urutan, dan halaman dari baris yang sedang tampil. */
+  applied: View;
+  hasNext: boolean;
+  /** null kalau jumlah barisnya belum dihitung. */
+  total: number | null;
+  /** Berubah setiap kali baris selesai dimuat. */
+  loadId: number;
+  work: "rows" | "count" | "submit" | null;
+  workId: number;
+  error: AppError | null;
+  changes: Changes;
+  /** Keadaan sebelumnya, untuk undo. */
+  history: Changes[];
+}
+
+export type Tab = ConsoleTab | TableTab;
 
 /** Isi satu node explorer. Dimuat saat node pertama kali dibuka. */
 export type TreeNode =
@@ -42,6 +87,7 @@ export type Dialog =
   | { kind: "connection"; id: string | null }
   | { kind: "closeTab"; id: string }
   | { kind: "confirmRun"; tabId: string; statement: Statement; verb: UnsafeVerb }
+  | { kind: "submit"; tabId: string }
   | { kind: "quit" }
   | null;
 

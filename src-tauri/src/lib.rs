@@ -10,7 +10,7 @@ use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 const QUIT: &str = "keluar";
-/// Dikirim ke UI saat app mau ditutup padahal masih ada transaksi terbuka.
+/// Dikirim ke UI saat app mau ditutup padahal masih ada perubahan yang belum disimpan.
 const CLOSE_BLOCKED: &str = "close-blocked";
 
 /// Menu bawaan Tauri diganti karena dua hal: Cmd+Q harus lewat pemeriksaan transaksi,
@@ -53,7 +53,7 @@ pub fn run() {
             if event.id() != QUIT {
                 return;
             }
-            if app.state::<AppState>().has_open_transaction() {
+            if app.state::<AppState>().has_unsaved_work() {
                 let _ = app.emit(CLOSE_BLOCKED, ());
             } else {
                 app.exit(0);
@@ -61,7 +61,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event
-                && window.state::<AppState>().has_open_transaction()
+                && window.state::<AppState>().has_unsaved_work()
             {
                 api.prevent_close();
                 let _ = window.emit(CLOSE_BLOCKED, ());
@@ -87,6 +87,8 @@ pub fn run() {
             commands::table_details,
             commands::run_query,
             commands::cancel_query,
+            commands::apply_changes,
+            commands::set_unsubmitted,
             commands::transaction_state,
             commands::end_transaction,
             commands::quit,

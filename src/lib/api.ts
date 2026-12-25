@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AppError,
+  Change,
   Connection,
   Console,
   QueryEvent,
@@ -62,13 +63,18 @@ export async function runQuery(
   });
   return summary;
 }
+/** Jalankan semua perubahan dalam satu transaksi. */
+export const applyChanges = (sessionId: string, changes: Change[]) =>
+  invoke<void>("apply_changes", { sessionId, changes });
+/** Beri tahu backend apakah app masih punya perubahan yang belum di-submit. */
+export const setUnsubmitted = (unsubmitted: boolean) => invoke<void>("set_unsubmitted", { unsubmitted });
 export const transactionState = (sessionId: string) =>
   invoke<TransactionState>("transaction_state", { sessionId });
 export const endTransaction = (sessionId: string, commit: boolean) =>
   invoke<void>("end_transaction", { sessionId, commit });
 /** Keluar dari app tanpa bertanya lagi. */
 export const quit = () => invoke<void>("quit");
-/** Dipanggil saat app mau ditutup padahal masih ada transaksi terbuka. */
+/** Dipanggil saat app mau ditutup padahal masih ada perubahan yang belum disimpan. */
 export const onCloseBlocked = (handler: () => void) => listen("close-blocked", handler);
 export const cancelQuery = (sessionId: string) => invoke<void>("cancel_query", { sessionId });
 

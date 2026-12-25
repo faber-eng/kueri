@@ -1,15 +1,23 @@
-import { Plus, TerminalWindow, X } from "@phosphor-icons/react";
+import { Eye, Plus, Table, TerminalWindow, X, type Icon } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { activateTab, newConsole, requestCloseTab } from "../actions";
-import { useApp } from "../store";
+import { activateTab, hasUnsavedWork, newConsole, requestCloseTab } from "../actions";
+import { useApp, type Tab } from "../store";
 import { IconButton } from "./IconButton";
+
+const iconOf = (tab: Tab): Icon => (tab.kind === "console" ? TerminalWindow : tab.view ? Eye : Table);
+const titleOf = (tab: Tab) => (tab.kind === "console" ? tab.name : `${tab.schema}.${tab.table}`);
+/** Teks tanda titik di tab, atau null kalau semuanya sudah tersimpan. */
+const unsavedOf = (tab: Tab) =>
+  hasUnsavedWork(tab) ? (tab.kind === "console" ? "Belum di-commit" : "Belum di-submit") : null;
 
 export function TabBar() {
   const activeTab = useApp((state) => state.activeTab);
   const ids = useApp(useShallow((state) => state.tabs.map((tab) => tab.id)));
   const names = useApp(useShallow((state) => state.tabs.map((tab) => tab.name)));
-  const open = useApp(useShallow((state) => state.tabs.map((tab) => tab.transaction !== "none")));
+  const titles = useApp(useShallow((state) => state.tabs.map(titleOf)));
+  const icons = useApp(useShallow((state) => state.tabs.map(iconOf)));
+  const unsaved = useApp(useShallow((state) => state.tabs.map(unsavedOf)));
   const hasConnections = useApp((state) => state.connections.length > 0);
   const active = useRef<HTMLDivElement>(null);
 
@@ -19,16 +27,20 @@ export function TabBar() {
 
   return (
     <div className="tabs">
-      {ids.map((id, index) => (
+      {ids.map((id, index) => {
+        const Glyph = icons[index];
+        const mark = unsaved[index];
+        return (
         <div key={id} ref={id === activeTab ? active : undefined} className={id === activeTab ? "tab active" : "tab"}>
-          <button type="button" aria-current={id === activeTab} onClick={() => activateTab(id)}>
-            <TerminalWindow aria-hidden />
+          <button type="button" aria-current={id === activeTab} title={titles[index]} onClick={() => activateTab(id)}>
+            <Glyph aria-hidden />
             {names[index]}
-            {open[index] && <span className="uncommitted" role="img" aria-label="Belum di-commit" title="Belum di-commit" />}
+            {mark && <span className="uncommitted" role="img" aria-label={mark} title={mark} />}
           </button>
           <IconButton icon={X} label={`Tutup ${names[index]}${id === activeTab ? " (Cmd+W)" : ""}`} onClick={() => requestCloseTab(id)} />
         </div>
-      ))}
+        );
+      })}
       {hasConnections && <IconButton icon={Plus} label="Console baru (Cmd+T)" onClick={() => newConsole()} />}
     </div>
   );

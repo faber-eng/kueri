@@ -44,13 +44,15 @@ Teks di atas warna koneksi memakai `--editor`.
 | `--teks` | `#DCE1DD` | Teks utama |
 | `--redup` | `#A3ACA6` | Teks sekunder, ikon |
 
-### Perubahan data (v0.2)
+### Perubahan data
 
 | Token | Hex | Tanda di nomor baris |
 |---|---|---|
 | `--baru` | `#24332A` | `+` |
 | `--ubah` | `#24465E` | `~` |
 | `--hapus` | `#3A2826` | `−`, isi baris dicoret |
+
+`--ubah` hanya di sel yang diedit, sedangkan `--baru` dan `--hapus` di seluruh baris. Teks di baris yang berubah memakai `--teks`, termasuk `NULL`, supaya tetap terbaca di atas warnanya.
 
 ### Sintaks SQL
 

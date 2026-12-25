@@ -95,6 +95,19 @@ pub struct TableColumn {
     pub nullable: bool,
     pub primary_key: bool,
     pub foreign_key: bool,
+    /// Nilainya selalu dihitung server, jadi tidak bisa diisi.
+    pub generated: bool,
+    /// Boleh dikosongkan saat menambah baris, karena server punya nilai bawaannya.
+    pub has_default: bool,
+}
+
+/// Satu perubahan dari data editor. SQL-nya sama persis dengan yang ditampilkan di preview.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    pub sql: String,
+    /// UPDATE dan DELETE dari editor harus mengenai tepat satu baris.
+    pub single_row: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

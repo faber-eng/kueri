@@ -10,14 +10,15 @@ import {
   ListNumbers,
   LockSimple,
   PencilSimple,
-  Play,
   Plug,
   Plus,
+  Rows,
   Table,
   TerminalWindow,
   type Icon,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
+import { openTable } from "../tableActions";
 import { loadNode, newConsole, nodeKey, openDialog, previewTable, refreshExplorer, toggleNode } from "../actions";
 import type { Connection, Relation, TableDetails } from "../lib/types";
 import { useApp } from "../store";
@@ -111,13 +112,22 @@ function RelationNode({ path, relation }: { path: string[]; relation: Relation }
       path={path}
       icon={relation.kind === "view" ? Eye : Table}
       label={name}
+      onOpen={() => openTable(connectionId, schema, name, relation.kind === "view")}
       extra={
-        <IconButton
-          icon={Play}
-          label={`Lihat isi ${name} di console baru`}
-          className="hover"
-          onClick={() => previewTable(connectionId, schema, name)}
-        />
+        <>
+          <IconButton
+            icon={TerminalWindow}
+            label={`Lihat isi ${name} di console baru`}
+            className="hover"
+            onClick={() => previewTable(connectionId, schema, name)}
+          />
+          <IconButton
+            icon={Rows}
+            label={`Buka data ${name}`}
+            className="hover"
+            onClick={() => openTable(connectionId, schema, name, relation.kind === "view")}
+          />
+        </>
       }
     >
       <Loaded path={path}>
@@ -167,17 +177,19 @@ interface BranchProps {
   note?: string;
   environment?: string;
   extra?: ReactNode;
+  /** Dipanggil saat node diklik dua kali. */
+  onOpen?: () => void;
   children: ReactNode;
 }
 
-function Branch({ path, icon: Glyph, label, note, environment, extra, children }: BranchProps) {
+function Branch({ path, icon: Glyph, label, note, environment, extra, onOpen, children }: BranchProps) {
   const key = nodeKey(path);
   const open = useApp((state) => state.expanded[key] ?? false);
   const selected = useApp((state) => state.selected === key);
   return (
     <>
       <div className={selected ? "row selected" : "row"} data-env={environment}>
-        <button type="button" className="toggle" aria-expanded={open} title={label} onClick={() => toggleNode(path)}>
+        <button type="button" className="toggle" aria-expanded={open} title={onOpen ? `${label}, klik dua kali untuk membuka datanya` : label} onClick={() => toggleNode(path)} onDoubleClick={onOpen}>
           <CaretRight className="caret" aria-hidden />
           <Glyph className={environment ? "conn" : undefined} aria-hidden />
           <span>{label}</span>

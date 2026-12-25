@@ -1,5 +1,5 @@
 use super::sql::{can_use_cursor, is_plain_read, transaction_change};
-use super::{BATCH, CONNECT_TIMEOUT, busy, read_ca};
+use super::{BATCH, CONNECT_TIMEOUT, busy, check_single_row, failed_change, read_ca};
 use crate::error::{AppError, ErrorKind};
 use crate::model::*;
 use futures_util::{StreamExt, TryStreamExt, future::poll_fn};
@@ -137,7 +137,10 @@ impl PostgresSession {
                 EXISTS (SELECT 1 FROM pg_index i
                         WHERE i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY (i.indkey)),
                 EXISTS (SELECT 1 FROM pg_constraint k
-                        WHERE k.conrelid = a.attrelid AND k.contype = 'f' AND a.attnum = ANY (k.conkey))
+                        WHERE k.conrelid = a.attrelid AND k.contype = 'f' AND a.attnum = ANY (k.conkey)),
+                -- attgenerated baru ada di PostgreSQL 12, jadi dibaca lewat JSON supaya versi lama tidak error.
+                a.attidentity = 'a' OR COALESCE(to_jsonb(a) ->> 'attgenerated', '') <> '',
+                a.atthasdef OR a.attidentity <> ''
             FROM pg_attribute a
             WHERE a.attrelid = to_regclass(format('%I.%I', $1::text, $2::text))
               AND a.attnum > 0 AND NOT a.attisdropped
@@ -169,6 +172,8 @@ impl PostgresSession {
                     nullable: row.get(2),
                     primary_key: row.get(3),
                     foreign_key: row.get(4),
+                    generated: row.get(5),
+                    has_default: row.get(6),
                 })
                 .collect(),
             keys: keys
@@ -217,6 +222,38 @@ impl PostgresSession {
         // Commit yang ditolak, misalnya oleh constraint yang ditunda, juga mengakhiri transaksi.
         self.set_transaction(TransactionState::None);
         result.map_err(|error| self.query_error(error, sql))
+    }
+
+    pub async fn apply(&self, changes: &[Change]) -> Result<(), AppError> {
+        let _guard = self.acquire()?;
+        // Backslash di dalam string harus dibaca apa adanya, seperti yang diasumsikan pembuat SQL-nya.
+        let begin = "BEGIN; SET LOCAL standard_conforming_strings = on";
+        self.client
+            .batch_execute(begin)
+            .await
+            .map_err(|error| self.query_error(error, ""))?;
+        let result = self.apply_all(changes).await;
+        let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        let ended = self.client.batch_execute(end).await;
+        // Commit bisa ditolak, misalnya oleh constraint yang ditunda. Server sudah me-rollback semuanya.
+        result.and(ended.map_err(|error| self.query_error(error, "")))
+    }
+
+    async fn apply_all(&self, changes: &[Change]) -> Result<(), AppError> {
+        for change in changes {
+            let messages = self.client.simple_query(&change.sql).await;
+            messages
+                .map_err(|error| self.query_error(error, &change.sql))
+                .and_then(|messages| {
+                    let affected = messages.iter().find_map(|message| match message {
+                        SimpleQueryMessage::CommandComplete(count) => Some(*count),
+                        _ => None,
+                    });
+                    check_single_row(change, affected.unwrap_or(0))
+                })
+                .map_err(|error| failed_change(error, change))?;
+        }
+        Ok(())
     }
 
     pub async fn run(

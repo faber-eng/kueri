@@ -36,8 +36,27 @@ export interface Relation {
   kind: "table" | "view";
 }
 
+export interface TableColumn {
+  name: string;
+  typeName: string;
+  nullable: boolean;
+  primaryKey: boolean;
+  foreignKey: boolean;
+  /** Nilainya selalu dihitung server, jadi tidak bisa diisi. */
+  generated: boolean;
+  /** Boleh dikosongkan saat menambah baris. */
+  hasDefault: boolean;
+}
+
+/** Satu perubahan dari data editor, siap dijalankan. */
+export interface Change {
+  sql: string;
+  /** UPDATE dan DELETE harus mengenai tepat satu baris. Kalau tidak, semuanya dibatalkan. */
+  singleRow: boolean;
+}
+
 export interface TableDetails {
-  columns: { name: string; typeName: string; nullable: boolean; primaryKey: boolean; foreignKey: boolean }[];
+  columns: TableColumn[];
   keys: { name: string; foreign: boolean; definition: string }[];
   indexes: { name: string; definition: string }[];
 }

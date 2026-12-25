@@ -578,3 +578,88 @@ async fn deadlock_dilaporkan_sebagai_rollback() {
     let _ = b.end_transaction(false).await;
     exec(&a, "DROP DATABASE kueri_tes_deadlock").await;
 }
+
+fn change(sql: &str) -> Change {
+    Change {
+        sql: sql.into(),
+        single_row: !sql.starts_with("INSERT"),
+    }
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn perubahan_dijalankan_dalam_satu_transaksi() {
+    let session = session_with_database("kueri_tes_ubah").await;
+    exec(
+        &session,
+        "CREATE TABLE t (id bigint PRIMARY KEY, a varchar(20) CHECK (a <> 'x'))",
+    )
+    .await;
+    exec(&session, "INSERT INTO t VALUES (1, 'a'), (2, 'b')").await;
+    let isi = async || {
+        let sql = "SELECT GROUP_CONCAT(id, ':', COALESCE(a, '-') ORDER BY id) FROM t";
+        value(&session, sql).await.unwrap()
+    };
+
+    let changes = [
+        change("DELETE FROM t WHERE id = 1"),
+        change(r"UPDATE t SET a = 'c:\\d''e' WHERE id = 2"),
+        // Nilainya sudah sama, jadi MySQL menganggap 0 baris berubah. Itu bukan kegagalan.
+        change(r"UPDATE t SET a = 'c:\\d''e' WHERE id = 2"),
+        change("INSERT INTO t (id) VALUES (3)"),
+    ];
+    exec(
+        &session,
+        "SET SESSION sql_mode = CONCAT('NO_BACKSLASH_ESCAPES,', @@sql_mode)",
+    )
+    .await;
+    session.apply(&changes).await.unwrap();
+    assert_eq!(isi().await, r"2:c:\d'e,3:-");
+    assert_eq!(session.transaction(), TransactionState::None);
+
+    for (sql, message) in [
+        ("UPDATE t SET a = 'x' WHERE id = 3", "violated"),
+        ("UPDATE t SET a = 'y' WHERE id = 99", "tidak ditemukan"),
+        ("DELETE FROM t WHERE id = 99", "tidak ditemukan"),
+        ("UPDATE t SET a = 'y'", "mengenai"),
+    ] {
+        let error = session
+            .apply(&[change("INSERT INTO t (id) VALUES (4)"), change(sql)])
+            .await
+            .unwrap_err();
+        assert!(error.message.contains(message), "{error:?}");
+        assert!(error.detail.unwrap().contains(sql));
+        assert_eq!(isi().await, r"2:c:\d'e,3:-");
+    }
+    exec(&session, "DROP DATABASE kueri_tes_ubah").await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn kolom_otomatis_dikenali() {
+    let session = session_with_database("kueri_tes_otomatis").await;
+    let sql =
+        "CREATE TABLE t (a int AUTO_INCREMENT PRIMARY KEY, b datetime DEFAULT CURRENT_TIMESTAMP,
+        c int DEFAULT 5, d int, e int GENERATED ALWAYS AS (d * 2) STORED)";
+    exec(&session, sql).await;
+    let details = session
+        .table_details("kueri_tes_otomatis", "t")
+        .await
+        .unwrap();
+    let flags: Vec<_> = details
+        .columns
+        .iter()
+        .map(|c| (c.generated, c.has_default))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            (false, true),
+            (false, true),
+            (false, true),
+            (false, false),
+            (true, false)
+        ]
+    );
+    exec(&session, "DROP DATABASE kueri_tes_otomatis").await;
+}
