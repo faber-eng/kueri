@@ -30,6 +30,13 @@ export interface Run {
   stale: boolean;
 }
 
+/** Rencana query, dari EXPLAIN. */
+export interface PlanRun extends Pick<Run, "id" | "status" | "statement" | "startedAt" | "error" | "stale"> {
+  /** Jawaban asli dari server. */
+  text: string;
+  canAnalyze: boolean;
+}
+
 export interface LogEntry {
   at: string;
   ok: boolean;
@@ -40,8 +47,9 @@ export interface ConsoleTab extends Console {
   kind: "console";
   sessionId: string | null;
   run: Run | null;
+  plan: PlanRun | null;
   transaction: TransactionState;
-  pane: "hasil" | "output" | "riwayat";
+  pane: "hasil" | "rencana" | "output" | "riwayat";
   log: LogEntry[];
 }
 

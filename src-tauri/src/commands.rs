@@ -4,8 +4,8 @@ use crate::db::{Access, Session};
 use crate::error::AppError;
 use crate::export::{self, Options};
 use crate::model::{
-    CatalogTable, Change, Connection, Console, ForeignKey, HistoryEntry, QueryEvent, QuerySummary,
-    Relation, ResultColumn, Row, SshAuth, TableDetails, TransactionState,
+    CatalogTable, Change, Connection, Console, ForeignKey, HistoryEntry, QueryEvent, QueryPlan,
+    QuerySummary, Relation, ResultColumn, Row, SshAuth, TableDetails, TransactionState,
 };
 use crate::secrets;
 use crate::store::Store;
@@ -285,6 +285,16 @@ pub async fn run_query(
             let _ = on_event.send(event);
         })
         .await
+}
+
+#[tauri::command]
+pub async fn explain_query(
+    state: State<'_, AppState>,
+    session_id: String,
+    sql: String,
+    analyze: bool,
+) -> Result<QueryPlan> {
+    state.session(&session_id)?.explain(&sql, analyze).await
 }
 
 #[tauri::command]

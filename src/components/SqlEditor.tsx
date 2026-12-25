@@ -106,13 +106,15 @@ const errorMark = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+type Failable = Pick<Run, "status" | "stale" | "error" | "statement">;
+
 /** Letak error di dokumen, atau null kalau server tidak menyebutnya atau teks sudah berubah. */
-export function errorOffset(run: Run | null): number | null {
+export function errorOffset(run: Failable | null): number | null {
   if (run?.status !== "error" || run.stale || run.error?.position == null) return null;
   return run.statement.from + run.error.position;
 }
 
-function errorRange(view: EditorView, run: Run | null) {
+function errorRange(view: EditorView, run: Failable | null) {
   const from = errorOffset(run);
   if (from === null || from >= view.state.doc.length) return null;
   const word = /^[\w$]+/.exec(view.state.sliceDoc(from, from + 128))?.[0].length ?? 1;
@@ -123,8 +125,8 @@ function errorRange(view: EditorView, run: Run | null) {
 const states = new Map<string, EditorState>();
 let active: { tabId: string; view: EditorView } | null = null;
 
-export function goToError(tab: ConsoleTab) {
-  const range = active?.tabId === tab.id ? errorRange(active.view, tab.run) : null;
+export function goToError(tab: ConsoleTab, run: Failable) {
+  const range = active?.tabId === tab.id ? errorRange(active.view, run) : null;
   if (!range) return;
   active!.view.dispatch({ selection: { anchor: range.from, head: range.to }, scrollIntoView: true });
   active!.view.focus();

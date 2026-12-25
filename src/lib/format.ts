@@ -3,6 +3,9 @@ const seconds = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 1, maxim
 
 export const formatNumber = (value: number) => number.format(value);
 export const formatDuration = (ms: number) => (ms < 1000 ? `${ms} ms` : `${seconds.format(ms / 1000)} detik`);
+const precise = new Intl.NumberFormat("id-ID", { maximumSignificantDigits: 3 });
+/** Tiga angka penting untuk nilai kecil, tanpa desimal untuk yang besar. */
+export const formatPrecise = (value: number) => (value >= 100 ? number.format(Math.round(value)) : precise.format(value));
 export const formatSeconds = (ms: number) => `${seconds.format(ms / 1000)} detik`;
 
 const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" });

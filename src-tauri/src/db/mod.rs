@@ -8,19 +8,22 @@ mod sql;
 
 use crate::error::{AppError, ErrorKind};
 use crate::model::{
-    CatalogTable, Change, Connection, Engine, ForeignKey, QueryEvent, QuerySummary, Relation,
-    SslMode, TableDetails, TransactionState,
+    CatalogTable, Change, Connection, Engine, ForeignKey, QueryEvent, QueryPlan, QuerySummary,
+    Relation, SslMode, TableDetails, TransactionState,
 };
 use crate::ssh::Tunnel;
 use mysql::MysqlSession;
 use postgres::PostgresSession;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 
 /// Baris dikirim ke UI per kelompok, supaya tidak ada satu pesan IPC untuk tiap baris.
 const BATCH: usize = 200;
+/// Rencana query datang sebagai beberapa baris, dan tidak pernah sebanyak ini.
+const PLAN_LINES: usize = 10_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Yang dibutuhkan untuk masuk, selain isi `Connection`.
@@ -35,6 +38,8 @@ pub struct Access {
 
 pub struct Session {
     driver: Driver,
+    /// Dinyalakan oleh `cancel`. Dibutuhkan saat server tidak melaporkan pembatalannya sendiri.
+    cancelled: AtomicBool,
     /// Tunnel hidup selama session-nya. Ditaruh setelah driver supaya ditutup belakangan.
     _tunnel: Option<Tunnel>,
 }
@@ -63,6 +68,7 @@ impl Session {
         match Driver::connect(connection, access.password.as_deref(), port).await {
             Ok(driver) => Ok(Self {
                 driver,
+                cancelled: AtomicBool::new(false),
                 _tunnel: tunnel,
             }),
             Err(error) => Err(tunnel.and_then(|tunnel| tunnel.failure()).unwrap_or(error)),
@@ -140,6 +146,42 @@ impl Session {
         }
     }
 
+    /// Tanya server bagaimana statement ini akan dikerjakan. Dengan `analyze`, statement-nya
+    /// benar-benar dijalankan supaya waktunya bisa diukur.
+    pub async fn explain(&self, sql: &str, analyze: bool) -> Result<QueryPlan, AppError> {
+        let can_analyze = sql::is_plain_read(sql);
+        if analyze && !can_analyze {
+            return Err(AppError::app(
+                "Mengukur berarti menjalankan query-nya, jadi hanya bisa untuk query yang membaca data.",
+            ));
+        }
+        let prefix = match (&self.driver, analyze) {
+            (Driver::Postgres(_), false) => "EXPLAIN (FORMAT JSON) ",
+            (Driver::Postgres(_), true) => "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ",
+            (Driver::Mysql(_), false) => "EXPLAIN FORMAT=TREE ",
+            (Driver::Mysql(_), true) => "EXPLAIN ANALYZE ",
+        };
+        let mut text = Vec::new();
+        self.cancelled.store(false, Ordering::Release);
+        self.run(&format!("{prefix}{sql}"), PLAN_LINES, false, |event| {
+            if let QueryEvent::Rows { rows } = event {
+                text.extend(rows.into_iter().filter_map(|mut row| row.swap_remove(0)));
+            }
+        })
+        .await
+        .map_err(|error| AppError {
+            // Posisinya dihitung dari awal EXPLAIN, sedangkan di console tulisan itu tidak ada.
+            position: error.position.and_then(|at| at.checked_sub(prefix.len())),
+            ..error
+        })?;
+        // MySQL menjawab "berhasil" dengan rencana yang belum selesai diukur kalau dihentikan di tengah.
+        self.check_cancelled()?;
+        Ok(QueryPlan {
+            text: text.join("\n"),
+            can_analyze,
+        })
+    }
+
     pub fn transaction(&self) -> TransactionState {
         match &self.driver {
             Driver::Postgres(session) => session.transaction(),
@@ -165,10 +207,20 @@ impl Session {
 
     /// Hentikan query yang sedang berjalan. Aman dipanggil saat tidak ada query.
     pub async fn cancel(&self) -> Result<(), AppError> {
+        self.cancelled.store(true, Ordering::Release);
         match &self.driver {
             Driver::Postgres(session) => session.cancel().await,
             Driver::Mysql(session) => session.cancel().await,
         }
+    }
+}
+
+impl Session {
+    fn check_cancelled(&self) -> Result<(), AppError> {
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err(AppError::new(ErrorKind::Cancelled, "Dibatalkan."));
+        }
+        Ok(())
     }
 }
 

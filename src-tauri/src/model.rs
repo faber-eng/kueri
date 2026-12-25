@@ -198,6 +198,15 @@ pub struct TableDetails {
     pub indexes: Vec<TableIndex>,
 }
 
+/// Rencana query dalam bentuk asli dari server: JSON di PostgreSQL, pohon teks di MySQL.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryPlan {
+    pub text: String,
+    /// Mengukur berarti menjalankan query-nya, jadi hanya boleh untuk yang pasti membaca saja.
+    pub can_analyze: bool,
+}
+
 /// Satu foreign key: kolom di `table` menunjuk ke kolom di `target_table`, dengan urutan yang sama.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

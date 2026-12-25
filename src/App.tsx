@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { ClockCounterClockwise, Database, MagnifyingGlass, PlugsConnected, Rows, SidebarSimple, TerminalWindow, WarningCircle } from "@phosphor-icons/react";
-import { cancelRun, flushSaves, newConsole, openDialog, requestCloseTab, showHistory } from "./actions";
+import { cancelRun, explain, flushSaves, newConsole, openDialog, requestCloseTab, showHistory } from "./actions";
 import { ClearHistoryDialog } from "./components/ClearHistoryDialog";
 import { CloseTabDialog } from "./components/CloseTabDialog";
 import { ConfirmRunDialog } from "./components/ConfirmRunDialog";
@@ -38,6 +38,10 @@ export function App() {
       if (event.key === "t") {
         event.preventDefault();
         newConsole();
+      } else if (event.key === "e") {
+        event.preventDefault();
+        const active = useApp.getState().activeTab;
+        if (active) void explain(active);
       } else if (event.key === "y") {
         event.preventDefault();
         showHistory();

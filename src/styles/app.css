@@ -1166,3 +1166,80 @@ dialog .hints {
   align-items: center;
   gap: 6px;
 }
+
+/* ---------- rencana query ---------- */
+.plan {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.plan:focus-visible {
+  outline-offset: -2px;
+}
+.plan table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.plan th {
+  position: sticky;
+  top: 0;
+  padding: 2px 12px;
+  background: var(--panel);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+.plan td {
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--grid-line);
+  font-family: var(--mono);
+  vertical-align: top;
+}
+.plan .right {
+  text-align: right;
+  white-space: nowrap;
+}
+.plan td:first-child {
+  width: 100%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.plan .heaviest td {
+  font-weight: 600;
+}
+.plan small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--redup);
+  font-size: 13px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.plan .misjudged {
+  color: var(--teks);
+}
+.plan .share {
+  text-align: right;
+  white-space: nowrap;
+}
+.plan .share div {
+  display: inline-block;
+  width: 72px;
+  height: 8px;
+  margin-right: 8px;
+  background: var(--raised);
+}
+.plan .share span {
+  display: block;
+  height: 100%;
+  background: var(--ctl);
+}
+.plan .heaviest .share span {
+  background: var(--teks);
+}
+.message pre {
+  font: 13px/20px var(--mono);
+  user-select: text;
+  -webkit-user-select: text;
+}

@@ -102,6 +102,7 @@ pub fn run() {
             commands::foreign_keys,
             commands::table_ddl,
             commands::run_query,
+            commands::explain_query,
             commands::cancel_query,
             commands::apply_changes,
             commands::set_unsubmitted,

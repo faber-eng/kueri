@@ -735,3 +735,67 @@ async fn foreign_key_dan_ddl() {
     assert!(error.message.contains("tidak ditemukan"));
     run(&session, &format!("DROP SCHEMA \"{schema}\" CASCADE"), 1).await;
 }
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn rencana_query_tidak_mengubah_data() {
+    let session = session().await;
+    run(&session, "CREATE TEMP TABLE kueri_rencana (a int)", 1).await;
+    run(&session, "INSERT INTO kueri_rencana VALUES (1), (2)", 1).await;
+
+    let plan = session
+        .explain("SELECT * FROM kueri_rencana", false)
+        .await
+        .unwrap();
+    assert!(
+        plan.text.contains("\"Node Type\"") && plan.can_analyze,
+        "{}",
+        plan.text
+    );
+    let measured = session
+        .explain("SELECT * FROM kueri_rencana", true)
+        .await
+        .unwrap();
+    assert!(
+        measured.text.to_lowercase().contains("actual"),
+        "{}",
+        measured.text
+    );
+
+    let delete = "DELETE FROM kueri_rencana WHERE a = 1";
+    assert!(!session.explain(delete, false).await.unwrap().can_analyze);
+    assert_eq!(
+        session.explain(delete, true).await.unwrap_err().kind,
+        ErrorKind::App
+    );
+    let count = run(&session, "SELECT count(*) FROM kueri_rencana", 1)
+        .await
+        .1;
+    assert_eq!(count[0][0].as_deref(), Some("2"));
+
+    // Posisi error dihitung dari awal query, bukan dari awal EXPLAIN.
+    let error = session
+        .explain("SELECT salah FROM kueri_rencana", false)
+        .await
+        .unwrap_err();
+    assert_eq!(error.position, Some(7), "{error:?}");
+    assert_eq!(session.transaction(), TransactionState::None);
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn pengukuran_bisa_dibatalkan() {
+    let session = Arc::new(session().await);
+    let other = session.clone();
+    let measuring = tokio::spawn(async move {
+        other
+            .explain("SELECT count(*) FROM generate_series(1, 2000000000)", true)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    session.cancel().await.unwrap();
+    let error = measuring.await.unwrap().unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Cancelled);
+    // Pembatalan yang lama tidak ikut membatalkan pengukuran berikutnya.
+    session.explain("SELECT 1", true).await.unwrap();
+}

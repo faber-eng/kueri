@@ -1,5 +1,5 @@
-import { ArrowCounterClockwise, Check, Database, Play, Stop } from "@phosphor-icons/react";
-import { cancelRun, endTransaction, runAtCursor, setManual, setTabConnection } from "../actions";
+import { ArrowCounterClockwise, Check, Database, Play, Stop, TreeStructure } from "@phosphor-icons/react";
+import { cancelRun, endTransaction, explain, isBusy, runAtCursor, setManual, setTabConnection } from "../actions";
 import { setLayout, useApp, type ConsoleTab } from "../store";
 import { ResultPanel } from "./ResultPanel";
 import { Splitter } from "./Splitter";
@@ -11,7 +11,7 @@ export function ConsoleView({ tab }: { tab: ConsoleTab }) {
   const engine = connections.find((connection) => connection.id === tab.connectionId)?.engine ?? "postgres";
   const inTransaction = tab.transaction !== "none";
   const finishFirst = inTransaction ? "Commit atau rollback dulu" : undefined;
-  const running = tab.run?.status === "running";
+  const running = isBusy(tab);
   return (
     <div className="console">
       <div className="toolbar">
@@ -28,6 +28,15 @@ export function ConsoleView({ tab }: { tab: ConsoleTab }) {
         <button type="button" disabled={!running} title="Batalkan query (Cmd+.)" onClick={() => void cancelRun(tab.id)}>
           <Stop aria-hidden />
           Batalkan
+        </button>
+        <button
+          type="button"
+          disabled={running}
+          title="Lihat cara server mengerjakan statement di posisi kursor (Cmd+E)"
+          onClick={() => void explain(tab.id)}
+        >
+          <TreeStructure aria-hidden />
+          Rencana
         </button>
         <span className="divider" />
         <label className="labelled" title={finishFirst ?? "Manual: perubahan baru permanen setelah commit"}>

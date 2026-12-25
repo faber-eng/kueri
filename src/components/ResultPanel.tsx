@@ -11,17 +11,19 @@ import {
   Stop,
   Table,
   TerminalWindow,
+  TreeStructure,
   Warning,
   WarningCircle,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { MORE_ROW_LIMIT, cancelRun, copyText, describe, openDialog, runStatement, setPane } from "../actions";
 import { formatNumber, formatSeconds } from "../lib/format";
-import type { ConsoleTab, Run } from "../store";
+import type { ConsoleTab, PlanRun, Run } from "../store";
 import { useApp } from "../store";
 import { History } from "./History";
 import { IconButton } from "./IconButton";
 import { ResultGrid, type GridHandle } from "./ResultGrid";
+import { PlanView } from "./PlanView";
 import { errorOffset, goToError } from "./SqlEditor";
 
 export function ResultPanel({ tab, height }: { tab: ConsoleTab; height: number }) {
@@ -37,6 +39,10 @@ export function ResultPanel({ tab, height }: { tab: ConsoleTab; height: number }
           <Table aria-hidden />
           Hasil
         </button>
+        <button type="button" aria-pressed={pane === "rencana"} onClick={() => setPane(tab.id, "rencana")}>
+          <TreeStructure aria-hidden />
+          Rencana
+        </button>
         <button type="button" aria-pressed={pane === "output"} onClick={() => setPane(tab.id, "output")}>
           <TerminalWindow aria-hidden />
           Output
@@ -46,6 +52,9 @@ export function ResultPanel({ tab, height }: { tab: ConsoleTab; height: number }
           Riwayat
         </button>
         <span className="gap" />
+        {pane === "rencana" && tab.plan?.status === "done" && (
+          <IconButton icon={Copy} label="Salin rencana asli" onClick={() => void copyText(tab.plan!.text)} />
+        )}
         {showGrid && run.summary && (
           <>
             <span className="dim" role="status">
@@ -71,6 +80,8 @@ export function ResultPanel({ tab, height }: { tab: ConsoleTab; height: number }
       </div>
       {pane === "riwayat" ? (
         <History tab={tab} />
+      ) : pane === "rencana" ? (
+        <PlanView tab={tab} />
       ) : pane === "output" ? (
         <Output tab={tab} />
       ) : showGrid ? (
@@ -87,7 +98,7 @@ export function ResultPanel({ tab, height }: { tab: ConsoleTab; height: number }
           />
         </>
       ) : (
-        <RunMessage tab={tab} />
+        <RunMessage tab={tab} run={run} />
       )}
     </section>
   );
@@ -114,8 +125,8 @@ function Truncated({ tab, run }: { tab: ConsoleTab; run: Run }) {
   );
 }
 
-function RunMessage({ tab }: { tab: ConsoleTab }) {
-  const run = tab.run;
+/** Kondisi satu eksekusi selain hasilnya: belum ada, berjalan, dibatalkan, gagal, atau selesai tanpa baris. */
+export function RunMessage({ tab, run }: { tab: ConsoleTab; run: Run | PlanRun | null }) {
   const connection = useApp((state) => state.connections.find((item) => item.id === tab.connectionId)?.name);
 
   if (!run) {
@@ -158,7 +169,7 @@ function RunMessage({ tab }: { tab: ConsoleTab }) {
         {detail && <p>{detail}</p>}
         {hint && <p>Petunjuk server: {hint}</p>}
         {line > 0 && (
-          <button type="button" className="bordered" onClick={() => goToError(tab)}>
+          <button type="button" className="bordered" onClick={() => goToError(tab, run)}>
             <CaretRight aria-hidden />
             Ke baris {line}
           </button>
@@ -166,11 +177,12 @@ function RunMessage({ tab }: { tab: ConsoleTab }) {
       </div>
     );
   }
+  const summary = "summary" in run ? run.summary : null;
   return (
     <div className="message">
       <CheckCircle className="big" aria-hidden />
-      <p>{run.summary && describe(run.summary)}</p>
-      {run.summary?.notices.map((notice, index) => (
+      <p>{summary && describe(summary)}</p>
+      {summary?.notices.map((notice, index) => (
         <p key={index} className="mono">
           {notice}
         </p>

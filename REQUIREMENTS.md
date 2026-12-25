@@ -110,7 +110,7 @@ Prinsip:
 - [x] Search everywhere (`Shift` dua kali): tabel, kolom, tab, dan aksi
 - [x] Navigasi foreign key dari baris ke data terkait, dua arah (`Cmd+B` atau `Cmd`+klik)
 - [x] Lihat DDL tabel dan view
-- [ ] Visualisasi `EXPLAIN`
+- [x] Visualisasi `EXPLAIN` (`Cmd+E`), dengan pilihan menjalankan query untuk mengukur waktunya
 - [ ] Import CSV
 - [ ] ERD
 
@@ -160,6 +160,8 @@ Prinsip:
 - **Struktur tabel untuk autocomplete disimpan di memori** dan dibaca ulang setelah `CREATE`, `ALTER`, `DROP`, atau `COMMIT` dari Kueri. Perubahan dari luar baru terlihat setelah schema dimuat ulang.
 - **DDL PostgreSQL disusun sendiri dari system catalog**, karena server-nya tidak punya `SHOW CREATE TABLE`. Tesnya menjalankan ulang DDL itu dan membandingkan hasilnya. Yang tidak ikut: hak akses, row level security, storage parameter, dan opsi sequence.
 - **Pencarian membaca tabel dari koneksi yang sedang dipakai saja**, supaya tidak membuka koneksi ke server lain tanpa diminta.
+- **Mengukur rencana hanya untuk query yang membaca data**, karena `EXPLAIN ANALYZE` benar-benar menjalankan query-nya. Backend yang menolaknya, bukan hanya UI.
+- **Rencana MySQL dibaca dari `FORMAT=TREE`**, yang butuh MySQL 8.0.16 ke atas. Porsi tiap langkah dihitung Kueri dari selisih dengan langkah di bawahnya.
 - **Riwayat mencatat query dari console saja**, termasuk yang gagal dan dibatalkan. Query yang sama cukup muncul sekali, dan tiap koneksi menyimpan 2.000 query terakhir.
 - **Query yang sepertinya berisi password tidak masuk riwayat**, misalnya `CREATE USER ... PASSWORD`. Begitu juga query yang lebih panjang dari 100.000 karakter.
 - **Posisi error di MySQL ditebak dari pesannya**, karena server tidak mengirim posisi. Kalau ada lebih dari satu kemungkinan, tidak ada yang ditandai.

@@ -5,7 +5,7 @@ import { historyBlocker, missingWhere, statementAt, type Statement } from "./lib
 import { formatDuration, formatNumber } from "./lib/format";
 import type { AppError, Connection, HistoryEntry, QuerySummary } from "./lib/types";
 import { countChanges } from "./lib/table";
-import { setLayout, useApp, type ConsoleTab, type Dialog, type Run, type Tab, type TableTab } from "./store";
+import { setLayout, useApp, type ConsoleTab, type Dialog, type PlanRun, type Run, type Tab, type TableTab } from "./store";
 
 export const ROW_LIMIT = 500;
 export const MORE_ROW_LIMIT = 50_000;
@@ -32,7 +32,7 @@ export const copyText = (text: string) =>
 export async function start() {
   try {
     const [connections, consoles] = await Promise.all([api.listConnections(), api.listConsoles()]);
-    const tabs = consoles.map((console): Tab => ({ kind: "console", ...console, sessionId: null, run: null, transaction: "none", pane: "hasil", log: [] }));
+    const tabs = consoles.map((console): Tab => ({ kind: "console", ...console, sessionId: null, run: null, plan: null, transaction: "none", pane: "hasil", log: [] }));
     void api.onCloseBlocked(() => openDialog({ kind: "quit" })).catch(() => {});
     set({ status: "ready", connections, tabs, activeTab: tabs[0]?.id ?? null });
   } catch (error) {
@@ -252,6 +252,7 @@ export function newConsole(connectionId = currentConnectionId(), content = ""): 
     manual: false,
     sessionId: null,
     run: null,
+    plan: null,
     transaction: "none",
     pane: "hasil",
     log: [],
@@ -264,15 +265,19 @@ export function newConsole(connectionId = currentConnectionId(), content = ""): 
 export const activateTab = (id: string) => set({ activeTab: id });
 
 export function editTab(id: string, content: string) {
-  const run = findConsole(id)?.run;
-  updateConsole(id, { content, run: run && !run.stale ? { ...run, stale: true } : run });
+  const { run = null, plan = null } = findConsole(id) ?? {};
+  updateConsole(id, {
+    content,
+    run: run && !run.stale ? { ...run, stale: true } : run,
+    plan: plan && !plan.stale ? { ...plan, stale: true } : plan,
+  });
   clearTimeout(saveTimers.get(id));
   saveTimers.set(id, window.setTimeout(() => saveTab(id), 300));
 }
 
 export function setTabConnection(id: string, connectionId: string) {
   dropSession(id);
-  updateConsole(id, { connectionId, run: null });
+  updateConsole(id, { connectionId, run: null, plan: null });
   saveTab(id);
 }
 
@@ -317,11 +322,16 @@ export function dropSession(tabId: string) {
   if (tab.sessionId) api.closeSession(tab.sessionId).catch(() => {});
   if (tab.kind === "table") return updateTable(tabId, { sessionId: null, work: null, workId: 0 });
   if (tab.kind !== "console") return;
-  const run = tab.run?.status === "running" ? { ...tab.run, id: -1, status: "cancelled" as const } : tab.run;
-  updateConsole(tabId, { sessionId: null, run, transaction: "none" });
+  updateConsole(tabId, { sessionId: null, run: stopped(tab.run), plan: stopped(tab.plan), transaction: "none" });
 }
 
 /* ---------- eksekusi ---------- */
+
+const stopped = <T extends Run | PlanRun>(run: T | null): T | null =>
+  run?.status === "running" ? { ...run, id: -1, status: "cancelled" } : run;
+
+/** Satu session hanya bisa mengerjakan satu hal, jadi query dan rencananya bergantian. */
+export const isBusy = (tab: ConsoleTab) => tab.run?.status === "running" || tab.plan?.status === "running";
 
 let nextRunId = 1;
 /** Statement yang mungkin mengubah struktur tabel, jadi autocomplete harus membacanya lagi. */
@@ -346,7 +356,7 @@ export function describe(summary: QuerySummary): string {
 export function runAtCursor(tabId: string) {
   const tab = findConsole(tabId);
   const connection = tab && findConnection(tab.connectionId);
-  if (!connection || tab.run?.status === "running") return;
+  if (!connection || isBusy(tab)) return;
   const statement = statementAt(tab.content, cursors.get(tabId) ?? 0, connection.engine);
   if (!statement) return notify("Tulis query dulu di console.");
   const verb = missingWhere(statement.sql, connection.engine);
@@ -356,7 +366,7 @@ export function runAtCursor(tabId: string) {
 
 export async function runStatement(tabId: string, target: Statement, limit = ROW_LIMIT) {
   const tab = findConsole(tabId);
-  if (!tab || tab.run?.status === "running") return;
+  if (!tab || isBusy(tab)) return;
 
   const id = nextRunId++;
   const run: Run = {
@@ -426,6 +436,49 @@ export async function runStatement(tabId: string, target: Statement, limit = ROW
   }
 }
 
+/** Tampilkan rencana statement di posisi kursor. Kalau `measure` diisi, statement itu dijalankan untuk diukur. */
+export async function explain(tabId: string, measure?: Statement) {
+  const tab = findConsole(tabId);
+  const connection = tab && findConnection(tab.connectionId);
+  if (!connection || isBusy(tab)) return;
+  const statement = measure ?? statementAt(tab.content, cursors.get(tabId) ?? 0, connection.engine);
+  if (!statement) return notify("Tulis query dulu di console.");
+  const plan: PlanRun = {
+    id: nextRunId++,
+    status: "running",
+    statement,
+    startedAt: performance.now(),
+    error: null,
+    stale: !!measure && !!tab.plan?.stale,
+    text: "",
+    canAnalyze: false,
+  };
+  updateConsole(tabId, { plan, pane: "rencana" });
+  if (!get().layout.results) setLayout({ results: true });
+  const update = (change: Partial<PlanRun>) => {
+    const current = findConsole(tabId)?.plan;
+    if (current?.id === plan.id) updateConsole(tabId, { plan: { ...current, ...change } });
+  };
+  const isCurrent = () => findConsole(tabId)?.plan?.id === plan.id;
+
+  let { sessionId } = tab;
+  try {
+    if (!sessionId) {
+      sessionId = await api.openSession(tab.connectionId);
+      if (!isCurrent()) return void api.closeSession(sessionId).catch(() => {});
+      updateConsole(tabId, { sessionId });
+    }
+    update({ status: "done", ...(await api.explainQuery(sessionId, statement.sql, !!measure)) });
+  } catch (reason) {
+    if (!isCurrent()) return;
+    const error = api.toAppError(reason);
+    // Di PostgreSQL, EXPLAIN yang gagal juga menggagalkan transaksi yang sedang terbuka.
+    if (error.kind !== "connection" && sessionId) await refreshTransaction(tabId, sessionId);
+    update({ status: error.kind === "cancelled" ? "cancelled" : "error", error });
+    if (error.kind === "connection") dropSession(tabId);
+  }
+}
+
 /* ---------- riwayat ---------- */
 
 const historyChanged = () => set((state) => ({ historyVersion: state.historyVersion + 1 }));
@@ -477,7 +530,7 @@ async function refreshTransaction(tabId: string, sessionId: string) {
 export async function endTransaction(tabId: string, commit: boolean) {
   const tab = findConsole(tabId);
   const sessionId = tab?.sessionId;
-  if (!sessionId || tab.run?.status === "running") return;
+  if (!sessionId || isBusy(tab)) return;
   try {
     await api.endTransaction(sessionId, commit);
     if (commit) forgetCatalog(tab.connectionId);
@@ -497,12 +550,9 @@ export async function endTransaction(tabId: string, commit: boolean) {
 
 export async function cancelRun(tabId: string) {
   const tab = findConsole(tabId);
-  if (tab?.run?.status !== "running") return;
-  if (!tab.sessionId) {
-    // Belum tersambung, jadi belum ada yang perlu dihentikan di server.
-    updateConsole(tabId, { run: { ...tab.run, status: "cancelled" } });
-    return;
-  }
+  if (!tab || !isBusy(tab)) return;
+  // Belum tersambung, jadi belum ada yang perlu dihentikan di server.
+  if (!tab.sessionId) return updateConsole(tabId, { run: stopped(tab.run), plan: stopped(tab.plan) });
   await api.cancelQuery(tab.sessionId).catch(notifyError);
 }
 

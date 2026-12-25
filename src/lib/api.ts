@@ -84,6 +84,9 @@ export async function runQuery(
   });
   return summary;
 }
+/** Dengan analyze, query-nya benar-benar dijalankan. Ditolak kalau query-nya tidak hanya membaca. */
+export const explainQuery = (sessionId: string, sql: string, analyze: boolean) =>
+  invoke<{ text: string; canAnalyze: boolean }>("explain_query", { sessionId, sql, analyze });
 /** Jalankan semua perubahan dalam satu transaksi. */
 export const applyChanges = (sessionId: string, changes: Change[]) =>
   invoke<void>("apply_changes", { sessionId, changes });

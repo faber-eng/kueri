@@ -89,6 +89,7 @@ Phosphor, regular, 16px. Satu arti memakai satu ikon di seluruh aplikasi. Tombol
 | `ListNumbers` | Index | `ClockCounterClockwise` | Riwayat |
 | `TerminalWindow` | Console, output | `Copy` | Salin |
 | `FileSql` | DDL | `MagnifyingGlass` | Cari apa saja |
+| `TreeStructure` | Rencana query | `Timer` | Ukur waktu |
 
 ## Ukuran dan bentuk
 
