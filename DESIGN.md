@@ -85,9 +85,10 @@ Phosphor, regular, 16px. Satu arti memakai satu ikon di seluruh aplikasi. Tombol
 | `Eye` | View | `ArrowUUpLeft` | Rollback |
 | `Columns` | Kolom | `Funnel` | Filter |
 | `Key` | Primary key | `PlugsConnected` | Test koneksi, SSH |
-| `LinkSimple` | Foreign key | `LockSimple` | Read-only |
+| `LinkSimple` | Foreign key, data terkait | `LockSimple` | Read-only |
 | `ListNumbers` | Index | `ClockCounterClockwise` | Riwayat |
 | `TerminalWindow` | Console, output | `Copy` | Salin |
+| `FileSql` | DDL | | |
 
 ## Ukuran dan bentuk
 

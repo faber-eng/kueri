@@ -49,6 +49,8 @@ export interface GridExtras {
   columnIcon: (column: number) => ReactNode;
   sorted: (column: number) => "ascending" | "descending" | undefined;
   onSort: (column: number) => void;
+  /** Cmd+klik di sel. */
+  onFollow: (row: number, column: number) => void;
 }
 
 interface Props {
@@ -299,7 +301,10 @@ export function ResultGrid({ ref, columns, rows, rowCount, onSelectionChange, em
                     role="gridcell"
                     aria-selected={active}
                     className={`${columns[column].numeric ? "right" : ""}${active ? " active" : ""}${extras?.isChanged(index, column) ? " changed" : ""}`}
-                    onMouseDown={() => select(index, column)}
+                    onMouseDown={(event) => {
+                      select(index, column);
+                      if (event.metaKey) extras?.onFollow(index, column);
+                    }}
                     onDoubleClick={() => extras?.canEdit(index, column) && edit(index, column)}
                   >
                     {value === null ? <i>{extras?.nullText(index, column) ?? "NULL"}</i> : preview(value)}

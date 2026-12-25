@@ -1,9 +1,11 @@
 import { create } from "zustand";
+import type { Related } from "./lib/related";
 import type { Changes, View } from "./lib/table";
 import type {
   AppError,
   Connection,
   Console,
+  ForeignKey,
   QuerySummary,
   ResultColumn,
   Row,
@@ -58,6 +60,8 @@ export interface TableTab {
   view: boolean;
   /** Struktur tabel. null sampai pertama kali dimuat. */
   columns: TableColumn[] | null;
+  /** Dari dan ke tabel ini. Dimuat bersama columns. */
+  foreignKeys: ForeignKey[];
   resultColumns: ResultColumn[];
   rows: Row[] | null;
   /** Filter, urutan, dan halaman dari baris yang sedang tampil. */
@@ -75,7 +79,26 @@ export interface TableTab {
   history: Changes[];
 }
 
-export type Tab = ConsoleTab | TableTab;
+/** Tab yang hanya menampilkan struktur. Tidak punya session sendiri. */
+interface ObjectBase {
+  id: string;
+  connectionId: string;
+  name: string;
+  position: number;
+  sessionId: null;
+  transaction: "none";
+  schema: string;
+  /** null sampai tabnya pertama kali tampil. */
+  loaded: TreeNode | null;
+}
+
+export interface DdlTab extends ObjectBase {
+  kind: "ddl";
+  table: string;
+}
+
+export type ObjectTab = DdlTab;
+export type Tab = ConsoleTab | TableTab | ObjectTab;
 
 /** Isi satu node explorer. Dimuat saat node pertama kali dibuka. */
 export type TreeNode =
@@ -90,6 +113,7 @@ export type Dialog =
   | { kind: "submit"; tabId: string }
   | { kind: "clearHistory"; connectionId: string | null }
   | { kind: "export"; tabId: string }
+  | { kind: "related"; connectionId: string; title: string; items: Related[] }
   | { kind: "quit" }
   | null;
 

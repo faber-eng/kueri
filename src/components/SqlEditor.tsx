@@ -206,3 +206,29 @@ export function SqlEditor({ tab, engine }: { tab: ConsoleTab; engine: Engine }) 
     </>
   );
 }
+
+/** SQL yang hanya bisa dibaca dan disalin, dengan pewarnaan yang sama. */
+export function SqlText({ text, engine, label }: { text: string; engine: Engine; label: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const view = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({
+        doc: text,
+        extensions: [
+          lineNumbers(),
+          forEngine(engine),
+          syntaxHighlighting(highlight),
+          functionNames,
+          EditorState.readOnly.of(true),
+          EditorView.editable.of(false),
+          keymap.of(defaultKeymap),
+          // Tanpa tabindex, teksnya tidak bisa digulung lewat keyboard.
+          EditorView.contentAttributes.of({ "aria-label": label, "aria-readonly": "true", tabindex: "0" }),
+        ],
+      }),
+    });
+    return () => view.destroy();
+  }, [text, engine, label]);
+  return <div className="editor" ref={host} />;
+}

@@ -4,8 +4,8 @@ use crate::db::{Access, Session};
 use crate::error::AppError;
 use crate::export::{self, Options};
 use crate::model::{
-    CatalogTable, Change, Connection, Console, HistoryEntry, QueryEvent, QuerySummary, Relation,
-    ResultColumn, Row, SshAuth, TableDetails, TransactionState,
+    CatalogTable, Change, Connection, Console, ForeignKey, HistoryEntry, QueryEvent, QuerySummary,
+    Relation, ResultColumn, Row, SshAuth, TableDetails, TransactionState,
 };
 use crate::secrets;
 use crate::store::Store;
@@ -243,6 +243,30 @@ pub async fn table_details(
         .session(&session_id)?
         .table_details(&schema, &table)
         .await
+}
+
+/// `table` kosong berarti semua tabel di schema.
+#[tauri::command]
+pub async fn foreign_keys(
+    state: State<'_, AppState>,
+    session_id: String,
+    schema: String,
+    table: Option<String>,
+) -> Result<Vec<ForeignKey>> {
+    state
+        .session(&session_id)?
+        .foreign_keys(&schema, table.as_deref())
+        .await
+}
+
+#[tauri::command]
+pub async fn table_ddl(
+    state: State<'_, AppState>,
+    session_id: String,
+    schema: String,
+    table: String,
+) -> Result<String> {
+    state.session(&session_id)?.ddl(&schema, &table).await
 }
 
 #[tauri::command]

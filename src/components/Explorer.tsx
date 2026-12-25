@@ -4,6 +4,7 @@ import {
   Columns,
   Database,
   Eye,
+  FileSql,
   FolderSimple,
   Key,
   LinkSimple,
@@ -18,6 +19,7 @@ import {
   type Icon,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
+import { openDdl } from "../objectActions";
 import { openTable } from "../tableActions";
 import { loadNode, newConsole, nodeKey, openDialog, previewTable, refreshExplorer, toggleNode } from "../actions";
 import type { Connection, Relation, TableDetails } from "../lib/types";
@@ -115,6 +117,12 @@ function RelationNode({ path, relation }: { path: string[]; relation: Relation }
       onOpen={() => openTable(connectionId, schema, name, relation.kind === "view")}
       extra={
         <>
+          <IconButton
+            icon={FileSql}
+            label={`Lihat DDL ${name}`}
+            className="hover"
+            onClick={() => openDdl(connectionId, schema, name)}
+          />
           <IconButton
             icon={TerminalWindow}
             label={`Lihat isi ${name} di console baru`}

@@ -108,8 +108,8 @@ Prinsip:
 
 - [x] SSH tunnel, login dengan private key, SSH agent, atau password
 - [ ] Search everywhere (`Shift` dua kali)
-- [ ] Navigasi foreign key dari baris ke data terkait
-- [ ] Lihat DDL
+- [x] Navigasi foreign key dari baris ke data terkait, dua arah (`Cmd+B` atau `Cmd`+klik)
+- [x] Lihat DDL tabel dan view
 - [ ] Visualisasi `EXPLAIN`
 - [ ] Import CSV
 - [ ] ERD
@@ -158,6 +158,7 @@ Prinsip:
 - **Tab data tabel tidak disimpan**, jadi tidak terbuka lagi setelah app ditutup.
 - **Autocomplete membaca query dengan parser kecil sendiri**, yaitu `src/lib/completion.ts`. Bawaan CodeMirror tidak mengenali isi CTE dan subquery.
 - **Struktur tabel untuk autocomplete disimpan di memori** dan dibaca ulang setelah `CREATE`, `ALTER`, `DROP`, atau `COMMIT` dari Kueri. Perubahan dari luar baru terlihat setelah schema dimuat ulang.
+- **DDL PostgreSQL disusun sendiri dari system catalog**, karena server-nya tidak punya `SHOW CREATE TABLE`. Tesnya menjalankan ulang DDL itu dan membandingkan hasilnya. Yang tidak ikut: hak akses, row level security, storage parameter, dan opsi sequence.
 - **Riwayat mencatat query dari console saja**, termasuk yang gagal dan dibatalkan. Query yang sama cukup muncul sekali, dan tiap koneksi menyimpan 2.000 query terakhir.
 - **Query yang sepertinya berisi password tidak masuk riwayat**, misalnya `CREATE USER ... PASSWORD`. Begitu juga query yang lebih panjang dari 100.000 karakter.
 - **Posisi error di MySQL ditebak dari pesannya**, karena server tidak mengirim posisi. Kalau ada lebih dari satu kemungkinan, tidak ada yang ditandai.

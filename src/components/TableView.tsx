@@ -5,6 +5,7 @@ import {
   CaretRight,
   Copy,
   Export,
+  FileSql,
   FloppyDisk,
   Funnel,
   Key,
@@ -21,8 +22,10 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { copyText, findTable, openDialog } from "../actions";
+import { openDdl } from "../objectActions";
 import { formatNumber } from "../lib/format";
 import { PAGE_SIZE, countChanges, nextOrder, rowKey, sortDirection } from "../lib/table";
+import { relatedRows } from "../lib/related";
 import type { Row, TableColumn } from "../lib/types";
 import { useApp, type TableTab } from "../store";
 import {
@@ -31,6 +34,7 @@ import {
   countRows,
   discardChanges,
   loadTable,
+  openTable,
   removeRow,
   setValue,
   undoChange,
@@ -107,6 +111,20 @@ export function TableView({ tab }: { tab: TableTab }) {
   const column = selection && !selection.wholeRow ? columns?.[selection.column] : undefined;
   const canSetNull = editable && !!line && line.mark !== "hapus" && !!column?.nullable && !column.generated;
 
+  const relatedOf = (index: number) =>
+    columns && lines[index] && lines[index].mark !== "baru"
+      ? relatedRows(engine, tab.schema, tab.table, columns, lines[index].values, tab.foreignKeys)
+      : [];
+  /** Dari sel foreign key langsung ke baris yang ditunjuk. Selain itu, tampilkan semua pilihannya. */
+  const follow = (index: number, at?: number) => {
+    const items = relatedOf(index);
+    const name = at === undefined ? undefined : columns?.[at]?.name;
+    const direct = items.filter((item) => item.direction === "keluar" && name && item.columns.includes(name));
+    if (direct.length === 1) openTable(tab.connectionId, direct[0].schema, direct[0].table, false, direct[0].where);
+    else if (items.length) openDialog({ kind: "related", connectionId: tab.connectionId, title: tab.table, items });
+  };
+  const related = selection ? relatedOf(selection.row) : [];
+
   const newRow = () => {
     if (!columns) return;
     addRow(id);
@@ -128,6 +146,9 @@ export function TableView({ tab }: { tab: TableTab }) {
       submit();
     } else if (typing) {
       return;
+    } else if (event.key === "b" && selection) {
+      event.preventDefault();
+      follow(selection.row, selection.wholeRow ? undefined : selection.column);
     } else if (event.key === "Backspace" && editable && line) {
       event.preventDefault();
       removeRow(id, line.ref);
@@ -157,6 +178,9 @@ export function TableView({ tab }: { tab: TableTab }) {
     columnIcon: (at) =>
       columns![at].primaryKey ? <Key aria-label="Primary key" /> : columns![at].foreignKey ? <LinkSimple aria-label="Foreign key" /> : null,
     sorted: (at) => sortDirection(applied.order, columns![at].name, engine),
+    onFollow: (index, at) => {
+      if (columns![at].foreignKey) follow(index, at);
+    },
     onSort: (at) => void loadTable(id, { order: nextOrder(applied.order, columns![at].name, engine), page: 0 }),
   };
 
@@ -205,6 +229,17 @@ export function TableView({ tab }: { tab: TableTab }) {
           </>
         )}
         <span className="divider" />
+        <IconButton
+          icon={LinkSimple}
+          label="Buka data terkait (Cmd+B)"
+          disabled={!related.length}
+          onClick={() => selection && follow(selection.row, selection.wholeRow ? undefined : selection.column)}
+        />
+        <IconButton
+          icon={FileSql}
+          label="Lihat DDL"
+          onClick={() => openDdl(tab.connectionId, tab.schema, tab.table)}
+        />
         <IconButton
           icon={Copy}
           label="Salin sel atau baris terpilih (Cmd+C)"

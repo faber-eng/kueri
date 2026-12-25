@@ -1069,3 +1069,33 @@ legend {
 .result.error svg {
   color: var(--error);
 }
+
+/* ---------- pilihan di dialog ---------- */
+dialog .choices {
+  max-height: 60vh;
+  overflow: auto;
+}
+.choices h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.choices section + section {
+  margin-top: 14px;
+}
+.choices section button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.choices section svg {
+  color: var(--redup);
+}
+.choices small {
+  margin-left: auto;
+  padding-left: 16px;
+  overflow: hidden;
+  color: var(--redup);
+  font: 13px var(--mono);
+  text-overflow: ellipsis;
+}

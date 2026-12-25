@@ -1,5 +1,6 @@
+use super::postgres_ddl;
 use super::sql::{can_use_cursor, is_plain_read, transaction_change};
-use super::{BATCH, CONNECT_TIMEOUT, busy, check_single_row, failed_change, read_ca};
+use super::{BATCH, CONNECT_TIMEOUT, busy, check_single_row, failed_change, missing, read_ca};
 use crate::error::{AppError, ErrorKind};
 use crate::model::*;
 use futures_util::{StreamExt, TryStreamExt, future::poll_fn};
@@ -242,6 +243,51 @@ impl PostgresSession {
                 })
                 .collect(),
         })
+    }
+
+    pub async fn foreign_keys(
+        &self,
+        schema: &str,
+        table: Option<&str>,
+    ) -> Result<Vec<ForeignKey>, AppError> {
+        // Foreign key ke tabel berpartisi dicatat juga untuk tiap partisinya, dan itu tidak perlu tampil.
+        let sql = "SELECT k.conname::text, sn.nspname::text, s.relname::text,
+                ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY u(num, place)
+                      JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.num ORDER BY u.place),
+                tn.nspname::text, t.relname::text,
+                ARRAY(SELECT a.attname::text FROM unnest(k.confkey) WITH ORDINALITY u(num, place)
+                      JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.num ORDER BY u.place)
+            FROM pg_constraint k
+            JOIN pg_class s ON s.oid = k.conrelid JOIN pg_namespace sn ON sn.oid = s.relnamespace
+            JOIN pg_class t ON t.oid = k.confrelid JOIN pg_namespace tn ON tn.oid = t.relnamespace
+            WHERE k.contype = 'f' AND NOT s.relispartition AND NOT t.relispartition
+              AND ((sn.nspname = $1 AND ($2::text IS NULL OR s.relname = $2))
+                OR (tn.nspname = $1 AND ($2::text IS NULL OR t.relname = $2)))
+            ORDER BY 2, 3, 1";
+        let rows = self
+            .client
+            .query(sql, &[&schema, &table])
+            .await
+            .map_err(metadata_error)?;
+        Ok(rows
+            .iter()
+            .map(|row| ForeignKey {
+                name: row.get(0),
+                schema: row.get(1),
+                table: row.get(2),
+                columns: row.get(3),
+                target_schema: row.get(4),
+                target_table: row.get(5),
+                target_columns: row.get(6),
+            })
+            .collect())
+    }
+
+    pub async fn ddl(&self, schema: &str, table: &str) -> Result<String, AppError> {
+        postgres_ddl::ddl(&self.client, schema, table)
+            .await
+            .map_err(metadata_error)?
+            .ok_or_else(|| missing(schema, table))
     }
 
     pub fn transaction(&self) -> TransactionState {

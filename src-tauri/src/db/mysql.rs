@@ -1,10 +1,10 @@
 use super::sql::{is_plain_read, transaction_change};
-use super::{BATCH, busy, check_single_row, failed_change, read_ca};
+use super::{BATCH, busy, check_single_row, failed_change, missing, read_ca};
 use crate::error::{AppError, ErrorKind};
 use crate::model::*;
 use mysql_async::consts::{ColumnFlags, ColumnType, StatusFlags};
 use mysql_async::prelude::Queryable;
-use mysql_async::{Column, Conn, DriverError, Error, Opts, OptsBuilder, SslOpts, Value};
+use mysql_async::{Column, Conn, DriverError, Error, Opts, OptsBuilder, SslOpts, Value, params};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -309,6 +309,65 @@ impl MysqlSession {
             }
         }
         result
+    }
+
+    pub async fn foreign_keys(
+        &self,
+        schema: &str,
+        table: Option<&str>,
+    ) -> Result<Vec<ForeignKey>, AppError> {
+        // Satu baris per kolom, jadi foreign key dari beberapa kolom digabung di bawah.
+        let sql = "SELECT constraint_name, table_schema, table_name, column_name,
+                referenced_table_schema, referenced_table_name, referenced_column_name
+            FROM information_schema.key_column_usage
+            WHERE referenced_table_name IS NOT NULL
+              AND ((table_schema = :schema AND (:any OR table_name = :table))
+                OR (referenced_table_schema = :schema AND (:any OR referenced_table_name = :table)))
+            ORDER BY table_schema, table_name, constraint_name, ordinal_position";
+        let params = params! { "schema" => schema, "any" => table.is_none(), "table" => table.unwrap_or_default() };
+        type Item = (String, String, String, String, String, String, String);
+        let rows: Vec<Item> = self
+            .conn
+            .lock()
+            .await
+            .exec(sql, params)
+            .await
+            .map_err(metadata_error)?;
+        let mut keys: Vec<ForeignKey> = Vec::new();
+        for (name, schema, table, column, target_schema, target_table, target_column) in rows {
+            match keys.last_mut() {
+                Some(key) if key.name == name && key.schema == schema && key.table == table => {
+                    key.columns.push(column);
+                    key.target_columns.push(target_column);
+                }
+                _ => keys.push(ForeignKey {
+                    name,
+                    schema,
+                    table,
+                    columns: vec![column],
+                    target_schema,
+                    target_table,
+                    target_columns: vec![target_column],
+                }),
+            }
+        }
+        Ok(keys)
+    }
+
+    pub async fn ddl(&self, schema: &str, table: &str) -> Result<String, AppError> {
+        let quote = |name: &str| format!("`{}`", name.replace('`', "``"));
+        let sql = format!("SHOW CREATE TABLE {}.{}", quote(schema), quote(table));
+        let row: Option<mysql_async::Row> = self
+            .conn
+            .lock()
+            .await
+            .query_first(sql)
+            .await
+            .map_err(metadata_error)?;
+        // Kolom kedua berisi DDL-nya, baik untuk tabel maupun view.
+        row.and_then(|row| row.get::<String, _>(1))
+            .map(|text| format!("{text};\n"))
+            .ok_or_else(|| missing(schema, table))
     }
 
     pub fn transaction(&self) -> TransactionState {

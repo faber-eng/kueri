@@ -73,6 +73,17 @@ export interface TableDetails {
   indexes: { name: string; definition: string }[];
 }
 
+/** Kolom di `table` menunjuk ke kolom di `targetTable`, dengan urutan yang sama. */
+export interface ForeignKey {
+  name: string;
+  schema: string;
+  table: string;
+  columns: string[];
+  targetSchema: string;
+  targetTable: string;
+  targetColumns: string[];
+}
+
 export interface ResultColumn {
   name: string;
   typeName: string;

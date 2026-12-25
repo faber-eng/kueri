@@ -3,12 +3,13 @@
 
 mod mysql;
 mod postgres;
+mod postgres_ddl;
 mod sql;
 
 use crate::error::{AppError, ErrorKind};
 use crate::model::{
-    CatalogTable, Change, Connection, Engine, QueryEvent, QuerySummary, Relation, SslMode,
-    TableDetails, TransactionState,
+    CatalogTable, Change, Connection, Engine, ForeignKey, QueryEvent, QuerySummary, Relation,
+    SslMode, TableDetails, TransactionState,
 };
 use crate::ssh::Tunnel;
 use mysql::MysqlSession;
@@ -101,6 +102,26 @@ impl Session {
         match &self.driver {
             Driver::Postgres(session) => session.table_details(schema, table).await,
             Driver::Mysql(session) => session.table_details(schema, table).await,
+        }
+    }
+
+    /// Foreign key dari dan ke satu tabel, atau ke semua tabel di schema kalau `table` kosong.
+    pub async fn foreign_keys(
+        &self,
+        schema: &str,
+        table: Option<&str>,
+    ) -> Result<Vec<ForeignKey>, AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.foreign_keys(schema, table).await,
+            Driver::Mysql(session) => session.foreign_keys(schema, table).await,
+        }
+    }
+
+    /// Statement untuk membuat ulang tabel atau view.
+    pub async fn ddl(&self, schema: &str, table: &str) -> Result<String, AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.ddl(schema, table).await,
+            Driver::Mysql(session) => session.ddl(schema, table).await,
         }
     }
 
@@ -239,6 +260,12 @@ fn failed_change(error: AppError, change: &Change) -> AppError {
         )),
         ..error
     }
+}
+
+fn missing(schema: &str, table: &str) -> AppError {
+    AppError::app(format!(
+        "{schema}.{table} tidak ditemukan. Muat ulang schema di explorer."
+    ))
 }
 
 fn busy() -> AppError {

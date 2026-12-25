@@ -198,6 +198,19 @@ pub struct TableDetails {
     pub indexes: Vec<TableIndex>,
 }
 
+/// Satu foreign key: kolom di `table` menunjuk ke kolom di `target_table`, dengan urutan yang sama.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForeignKey {
+    pub name: String,
+    pub schema: String,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub target_schema: String,
+    pub target_table: String,
+    pub target_columns: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResultColumn {

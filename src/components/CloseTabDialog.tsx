@@ -14,6 +14,7 @@ export function CloseTabDialog({ id }: { id: string }) {
         {tab.kind === "table" ? (
           <p>{countChanges(tab.changes)} perubahan belum di-submit dan akan hilang.</p>
         ) : (
+          tab.kind === "console" &&
           tab.content.trim() && <p>Isi console ini akan dihapus dan tidak bisa dikembalikan.</p>
         )}
       </div>

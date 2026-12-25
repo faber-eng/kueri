@@ -99,6 +99,8 @@ pub fn run() {
             commands::list_relations,
             commands::load_catalog,
             commands::table_details,
+            commands::foreign_keys,
+            commands::table_ddl,
             commands::run_query,
             commands::cancel_query,
             commands::apply_changes,

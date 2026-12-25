@@ -673,3 +673,65 @@ async fn export_besar_dan_yang_gagal() {
             .contains("tidak menghasilkan baris")
     );
 }
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn foreign_key_dan_ddl() {
+    let session = session().await;
+    let schema = "Kueri Tes DDL";
+    let setup = format!(
+        "DROP SCHEMA IF EXISTS \"{schema}\" CASCADE; CREATE SCHEMA \"{schema}\"; SET search_path = \"{schema}\";
+         CREATE TABLE toko (kota text, nomor int, PRIMARY KEY (nomor, kota));
+         CREATE TABLE \"Order\" (
+            id serial PRIMARY KEY, urut bigint GENERATED ALWAYS AS IDENTITY, nomor int, kota text COLLATE \"C\",
+            induk int REFERENCES \"Order\" ON DELETE CASCADE, harga numeric(12,2) NOT NULL DEFAULT 1.5 CHECK (harga > 0),
+            pajak numeric GENERATED ALWAYS AS (harga * 0.1) STORED, status varchar(20) DEFAULT 'it''s', UNIQUE (nomor),
+            FOREIGN KEY (kota, nomor) REFERENCES toko (kota, nomor));
+         CREATE INDEX status_idx ON \"Order\" (lower(status)) WHERE status IS NOT NULL;
+         COMMENT ON TABLE \"Order\" IS 'pesanan''nya'; COMMENT ON COLUMN \"Order\".harga IS 'rupiah';
+         CREATE VIEW mahal AS SELECT id, harga FROM \"Order\" WHERE harga > 100;
+         CREATE MATERIALIZED VIEW ringkas AS SELECT count(*) AS n FROM \"Order\"; CREATE UNIQUE INDEX ringkas_n ON ringkas (n);
+         CREATE TABLE log (waktu date NOT NULL, isi text) PARTITION BY RANGE (waktu);
+         CREATE TABLE log_2026 PARTITION OF log FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+         CREATE TABLE kosong ()"
+    );
+    for sql in setup.split(";\n").flat_map(|part| part.split("; ")) {
+        run(&session, sql, 1).await;
+    }
+
+    let keys = session.foreign_keys(schema, Some("Order")).await.unwrap();
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    let shop = keys.iter().find(|key| key.target_table == "toko").unwrap();
+    // Urutannya mengikuti pasangan kolom, bukan urutan kolom di primary key.
+    assert_eq!(shop.columns, ["kota", "nomor"]);
+    assert_eq!(shop.target_columns, ["kota", "nomor"]);
+    assert_eq!(
+        session.foreign_keys(schema, Some("toko")).await.unwrap(),
+        std::slice::from_ref(shop)
+    );
+    assert_eq!(session.foreign_keys(schema, None).await.unwrap(), keys);
+
+    // Bukti terbaik: DDL-nya dijalankan ulang, lalu hasilnya harus sama persis.
+    run(&session, "SET search_path = pg_catalog", 1).await;
+    let names = ["toko", "Order", "mahal", "ringkas", "log", "kosong"];
+    let mut before = Vec::new();
+    for name in names {
+        before.push(session.ddl(schema, name).await.unwrap());
+    }
+    println!("{}", before.join("\n"));
+    assert!(before[1].contains("id serial NOT NULL"), "{}", before[1]);
+    assert!(before[4].contains("PARTITION BY RANGE (waktu)"));
+    run(&session, &format!("DROP SCHEMA \"{schema}\" CASCADE"), 1).await;
+    run(&session, &format!("CREATE SCHEMA \"{schema}\""), 1).await;
+    for sql in before.iter().flat_map(|ddl| ddl.split(";\n")) {
+        if !sql.trim().is_empty() {
+            run(&session, sql, 1).await;
+        }
+    }
+    for (name, ddl) in names.iter().zip(&before) {
+        assert_eq!(&session.ddl(schema, name).await.unwrap(), ddl);
+    }
+    let error = session.ddl(schema, "tidak_ada").await.unwrap_err();
+    assert!(error.message.contains("tidak ditemukan"));
+    run(&session, &format!("DROP SCHEMA \"{schema}\" CASCADE"), 1).await;
+}

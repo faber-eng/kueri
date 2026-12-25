@@ -776,3 +776,38 @@ async fn export_yang_gagal_melepas_session() {
     assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(value(&session, "SELECT 1").await.as_deref(), Some("1"));
 }
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn foreign_key_dan_ddl() {
+    let schema = "kueri_tes_ddl";
+    let session = session_with_database(schema).await;
+    exec(&session, "CREATE TABLE toko (kota varchar(20), nomor int, PRIMARY KEY (nomor, kota), UNIQUE KEY (kota, nomor))").await;
+    exec(
+        &session,
+        "CREATE TABLE `or``der` (id int AUTO_INCREMENT PRIMARY KEY, nomor int, kota varchar(20), induk int,
+            FOREIGN KEY (induk) REFERENCES `or``der` (id), FOREIGN KEY (kota, nomor) REFERENCES toko (kota, nomor))",
+    )
+    .await;
+    exec(&session, "CREATE VIEW v AS SELECT id FROM `or``der`").await;
+
+    let keys = session.foreign_keys(schema, Some("or`der")).await.unwrap();
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    let shop = keys.iter().find(|key| key.target_table == "toko").unwrap();
+    assert_eq!(shop.columns, ["kota", "nomor"]);
+    assert_eq!(shop.target_columns, ["kota", "nomor"]);
+    assert_eq!(
+        session.foreign_keys(schema, Some("toko")).await.unwrap(),
+        std::slice::from_ref(shop)
+    );
+    assert_eq!(session.foreign_keys(schema, None).await.unwrap(), keys);
+
+    let ddl = session.ddl(schema, "or`der").await.unwrap();
+    assert!(
+        ddl.starts_with("CREATE TABLE `or``der` (") && ddl.ends_with(";\n"),
+        "{ddl}"
+    );
+    assert!(session.ddl(schema, "v").await.unwrap().contains("VIEW"));
+    assert!(session.ddl(schema, "tidak_ada").await.is_err());
+    exec(&session, &format!("DROP DATABASE {schema}")).await;
+}

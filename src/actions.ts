@@ -99,6 +99,7 @@ function dropConnectionSessions(connectionId: string) {
     dropSession(tab.id);
     // Koneksinya bisa menunjuk ke server lain, jadi tabelnya dimuat dari awal saat tampil.
     if (tab.kind === "table") updateTable(tab.id, { columns: null, rows: null, error: null, total: null });
+    else if (tab.kind !== "console") updateTabs(tab.id, tab.kind, { loaded: null });
   }
   dropExplorerSession(connectionId);
   forgetCatalog(connectionId);
@@ -315,6 +316,7 @@ export function dropSession(tabId: string) {
   if (!tab) return;
   if (tab.sessionId) api.closeSession(tab.sessionId).catch(() => {});
   if (tab.kind === "table") return updateTable(tabId, { sessionId: null, work: null, workId: 0 });
+  if (tab.kind !== "console") return;
   const run = tab.run?.status === "running" ? { ...tab.run, id: -1, status: "cancelled" as const } : tab.run;
   updateConsole(tabId, { sessionId: null, run, transaction: "none" });
 }

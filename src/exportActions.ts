@@ -23,7 +23,8 @@ export interface ExportSource {
 }
 
 export function exportSource(tab: Tab, format: ExportFormat): ExportSource | null {
-  return tab.kind === "table" ? tableSource(tab, format) : consoleSource(tab);
+  if (tab.kind === "table") return tableSource(tab, format);
+  return tab.kind === "console" ? consoleSource(tab) : null;
 }
 
 function consoleSource({ run, transaction }: ConsoleTab): ExportSource | null {

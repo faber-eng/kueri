@@ -1,12 +1,21 @@
-import { Eye, Plus, Table, TerminalWindow, X, type Icon } from "@phosphor-icons/react";
+import { Eye, FileSql, Plus, Table, TerminalWindow, X, type Icon } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { activateTab, hasUnsavedWork, newConsole, requestCloseTab } from "../actions";
 import { useApp, type Tab } from "../store";
 import { IconButton } from "./IconButton";
 
-const iconOf = (tab: Tab): Icon => (tab.kind === "console" ? TerminalWindow : tab.view ? Eye : Table);
-const titleOf = (tab: Tab) => (tab.kind === "console" ? tab.name : `${tab.schema}.${tab.table}`);
+function iconOf(tab: Tab): Icon {
+  if (tab.kind === "table") return tab.view ? Eye : Table;
+  return { console: TerminalWindow, ddl: FileSql }[tab.kind];
+}
+function titleOf(tab: Tab): string {
+  if (tab.kind === "console") return tab.name;
+  const title = `${tab.schema}.${tab.table}`;
+  if (tab.kind === "ddl") return `DDL ${title}`;
+  // Satu tabel bisa terbuka dua kali dengan filter berbeda.
+  return tab.applied.where ? `${title}\nWHERE ${tab.applied.where}` : title;
+}
 /** Teks tanda titik di tab, atau null kalau semuanya sudah tersimpan. */
 const unsavedOf = (tab: Tab) =>
   hasUnsavedWork(tab) ? (tab.kind === "console" ? "Belum di-commit" : "Belum di-submit") : null;

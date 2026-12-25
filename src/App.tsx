@@ -6,10 +6,12 @@ import { CloseTabDialog } from "./components/CloseTabDialog";
 import { ConfirmRunDialog } from "./components/ConfirmRunDialog";
 import { ConnectionDialog } from "./components/ConnectionDialog";
 import { ConsoleView } from "./components/ConsoleView";
+import { DdlView } from "./components/DdlView";
 import { Explorer } from "./components/Explorer";
 import { ExportDialog } from "./components/ExportDialog";
 import { IconButton } from "./components/IconButton";
 import { QuitDialog } from "./components/QuitDialog";
+import { RelatedDialog } from "./components/RelatedDialog";
 import { Splitter } from "./components/Splitter";
 import { SubmitDialog } from "./components/SubmitDialog";
 import { StatusBar } from "./components/StatusBar";
@@ -71,7 +73,7 @@ export function App() {
             icon={Rows}
             label="Tampilkan panel hasil"
             aria-pressed={layout.results}
-            disabled={tab?.kind === "table"}
+            disabled={!!tab && tab.kind !== "console"}
             onClick={() => setLayout({ results: !layout.results })}
           />
           <IconButton
@@ -106,13 +108,16 @@ export function App() {
       {dialog?.kind === "submit" && <SubmitDialog tabId={dialog.tabId} />}
       {dialog?.kind === "clearHistory" && <ClearHistoryDialog connectionId={dialog.connectionId} />}
       {dialog?.kind === "export" && <ExportDialog tabId={dialog.tabId} />}
+      {dialog?.kind === "related" && <RelatedDialog {...dialog} />}
       {dialog?.kind === "quit" && <QuitDialog />}
     </div>
   );
 }
 
 function TabContent({ tab }: { tab: Tab }) {
-  return tab.kind === "console" ? <ConsoleView tab={tab} /> : <TableView tab={tab} />;
+  if (tab.kind === "console") return <ConsoleView tab={tab} />;
+  if (tab.kind === "table") return <TableView tab={tab} />;
+  return <DdlView tab={tab} />;
 }
 
 function Starting() {

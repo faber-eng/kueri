@@ -17,10 +17,16 @@ import {
 import type { AppError, Change, ResultColumn, Row } from "./lib/types";
 import { useApp, type TableTab } from "./store";
 
-export function openTable(connectionId: string, schema: string, table: string, view: boolean) {
+/** `where` diisi kalau dibuka dari baris lain. Tab yang filternya berbeda dibiarkan apa adanya. */
+export function openTable(connectionId: string, schema: string, table: string, view: boolean, where = "") {
   const { tabs } = useApp.getState();
   const same = tabs.find(
-    (tab) => tab.kind === "table" && tab.connectionId === connectionId && tab.schema === schema && tab.table === table,
+    (tab) =>
+      tab.kind === "table" &&
+      tab.connectionId === connectionId &&
+      tab.schema === schema &&
+      tab.table === table &&
+      (!where || (tab.applied.where === where && !tab.applied.page)),
   );
   if (same) return useApp.setState({ activeTab: same.id });
   const tab: TableTab = {
@@ -35,9 +41,10 @@ export function openTable(connectionId: string, schema: string, table: string, v
     table,
     view,
     columns: null,
+    foreignKeys: [],
     resultColumns: [],
     rows: null,
-    applied: { where: "", order: "", page: 0 },
+    applied: { where, order: "", page: 0 },
     hasNext: false,
     total: null,
     loadId: 0,
@@ -101,8 +108,15 @@ export async function loadTable(id: string, change: Partial<View> = {}, refreshC
   const view = { ...tab.applied, ...change };
 
   const result = await perform(id, "rows", async (sessionId) => {
-    let columns = tab.columns;
-    if (!columns || refreshColumns) columns = (await api.tableDetails(sessionId, schema, table)).columns;
+    let { columns, foreignKeys } = tab;
+    if (!columns || refreshColumns) {
+      const [details, keys] = await Promise.all([
+        api.tableDetails(sessionId, schema, table),
+        tab.view ? [] : api.foreignKeys(sessionId, schema, table),
+      ]);
+      columns = details.columns;
+      foreignKeys = keys;
+    }
     if (!columns.length) throw new Error(`${schema}.${table} tidak ditemukan. Muat ulang schema di explorer.`);
     let resultColumns: ResultColumn[] = [];
     const rows: Row[] = [];
@@ -110,12 +124,12 @@ export async function loadTable(id: string, change: Partial<View> = {}, refreshC
       if (event.type === "columns") resultColumns = event.columns;
       else rows.push(...event.rows);
     });
-    return { columns, resultColumns, rows };
+    return { columns, foreignKeys, resultColumns, rows };
   });
   if (!result) return;
   if ("error" in result) return updateTable(id, { error: result.error });
 
-  const { columns, resultColumns, rows } = result.value;
+  const { columns, foreignKeys, resultColumns, rows } = result.value;
   // Halaman terakhir bisa menjadi kosong setelah barisnya dihapus.
   if (!rows.length && view.page > 0) return loadTable(id, { ...view, page: view.page - 1 });
   const hasNext = rows.length > PAGE_SIZE;
@@ -123,6 +137,7 @@ export async function loadTable(id: string, change: Partial<View> = {}, refreshC
   const known = view.where === tab.applied.where && !refreshColumns ? tab.total : null;
   updateTable(id, {
     columns,
+    foreignKeys,
     resultColumns,
     rows,
     applied: view,

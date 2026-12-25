@@ -7,6 +7,7 @@ import type {
   Connection,
   Console,
   ExportOptions,
+  ForeignKey,
   HistoryEntry,
   QueryEvent,
   QuerySummary,
@@ -18,7 +19,6 @@ import type {
 } from "./types";
 
 export const listConnections = () => invoke<Connection[]>("list_connections");
-/** password null berarti password yang tersimpan tidak diubah. */
 /** Password dan passphrase null berarti yang tersimpan di Keychain tidak diubah. */
 export interface Secrets {
   password: string | null;
@@ -43,6 +43,12 @@ export const loadCatalog = (sessionId: string, schema: string) =>
   invoke<CatalogTable[]>("load_catalog", { sessionId, schema });
 export const tableDetails = (sessionId: string, schema: string, table: string) =>
   invoke<TableDetails>("table_details", { sessionId, schema, table });
+
+/** Foreign key dari dan ke satu tabel, atau ke semua tabel di schema kalau table null. */
+export const foreignKeys = (sessionId: string, schema: string, table: string | null) =>
+  invoke<ForeignKey[]>("foreign_keys", { sessionId, schema, table });
+export const tableDdl = (sessionId: string, schema: string, table: string) =>
+  invoke<string>("table_ddl", { sessionId, schema, table });
 
 export async function runQuery(
   sessionId: string,
