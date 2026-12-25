@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { PostgreSQL, SQLDialect, sql } from "@codemirror/lang-sql";
+import { MySQL, PostgreSQL, SQLDialect, sql } from "@codemirror/lang-sql";
 import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting, syntaxTree } from "@codemirror/language";
-import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+import { Compartment, EditorState, Facet, Prec, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -16,13 +16,12 @@ import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { cursors, editTab, runStatement } from "../actions";
 import { statementAt } from "../lib/sql";
+import type { Engine } from "../lib/types";
 import { useApp, type Run, type Tab } from "../store";
 
 // Daftar keyword bawaan memuat ratusan kata yang jarang dipakai, termasuk yang umum sebagai nama kolom
 // seperti id dan name. Cukup yang memang membentuk struktur query.
-const dialect = SQLDialect.define({
-  ...PostgreSQL.spec,
-  keywords: `add all alter analyze and any as asc begin between by cascade case cast check column commit
+const KEYWORDS = `add all alter analyze and any as asc begin between by cascade case cast check column commit
     concurrently conflict constraint create cross current_date current_timestamp database default delete
     desc distinct do drop else end except exists explain extension false fetch filter first for foreign
     from full function grant group having if ilike in index inner insert intersect interval into is join
@@ -30,8 +29,20 @@ const dialect = SQLDialect.define({
     outer over partition primary references release rename replace returning revoke right rollback row
     rows savepoint schema select sequence set show similar some start table temp temporary then to
     transaction trigger true truncate type union unique update using vacuum values view when where
-    window with`,
-});
+    window with`;
+const dialects: Record<Engine, SQLDialect> = {
+  postgres: SQLDialect.define({ ...PostgreSQL.spec, keywords: KEYWORDS }),
+  mysql: SQLDialect.define({
+    ...MySQL.spec,
+    backslashEscapes: true, // Tidak ada di spec bawaannya, padahal 'it\\'s' sah di MySQL.
+    keywords: `${KEYWORDS} auto_increment call delimiter describe duplicate engine ignore procedure rlike use xor`,
+  }),
+};
+
+/** Jenis database milik tab. Bisa berubah kalau tab dipindah ke koneksi lain. */
+const engineOf = Facet.define<Engine, Engine>({ combine: (values) => values[0] ?? "postgres" });
+const engineConfig = new Compartment();
+const forEngine = (engine: Engine) => [engineOf.of(engine), sql({ dialect: dialects[engine] })];
 
 const highlight = HighlightStyle.define([
   { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], fontWeight: "600" },
@@ -76,12 +87,14 @@ const functionNames = ViewPlugin.fromClass(
 const currentStatement = StateField.define<DecorationSet>({
   create: markStatement,
   update: (value, transaction) =>
-    transaction.docChanged || transaction.selection ? markStatement(transaction.state) : value,
+    transaction.docChanged || transaction.selection || transaction.reconfigured
+      ? markStatement(transaction.state)
+      : value,
   provide: (field) => EditorView.decorations.from(field),
 });
 
 function markStatement(state: EditorState): DecorationSet {
-  const statement = statementAt(state.doc.toString(), state.selection.main.head);
+  const statement = statementAt(state.doc.toString(), state.selection.main.head, state.facet(engineOf));
   if (!statement) return Decoration.none;
   const builder = new RangeSetBuilder<Decoration>();
   const last = state.doc.lineAt(statement.to).number;
@@ -134,7 +147,7 @@ export function goToError(tab: Tab) {
   active!.view.focus();
 }
 
-export function SqlEditor({ tab }: { tab: Tab }) {
+export function SqlEditor({ tab, engine }: { tab: Tab; engine: Engine }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const { id, run } = tab;
@@ -153,7 +166,7 @@ export function SqlEditor({ tab }: { tab: Tab }) {
           drawSelection(),
           indentOnInput(),
           bracketMatching(),
-          sql({ dialect }),
+          engineConfig.of(forEngine(engine)),
           syntaxHighlighting(highlight),
           functionNames,
           currentStatement,
@@ -180,6 +193,13 @@ export function SqlEditor({ tab }: { tab: Tab }) {
       editor.destroy();
     };
   }, [id]);
+
+  useEffect(() => {
+    const editor = view.current;
+    if (editor && editor.state.facet(engineOf) !== engine) {
+      editor.dispatch({ effects: engineConfig.reconfigure(forEngine(engine)) });
+    }
+  }, [engine, id]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: setError.of(errorRange(view.current, run)) });

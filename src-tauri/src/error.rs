@@ -1,5 +1,4 @@
 use serde::Serialize;
-use std::error::Error as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,7 +22,7 @@ pub struct AppError {
     pub message: String,
     pub detail: Option<String>,
     pub hint: Option<String>,
-    /// SQLSTATE, misalnya 42703 untuk kolom yang tidak ada.
+    /// Kode dari server: SQLSTATE di PostgreSQL (42703), nomor error di MySQL (1054).
     pub code: Option<String>,
     /// Posisi error di teks SQL, dihitung dalam unit UTF-16 seperti string JavaScript.
     pub position: Option<usize>,
@@ -73,14 +72,91 @@ impl AppError {
             };
         }
 
-        // Error jaringan biasanya membungkus penyebab aslinya, jadi ambil yang paling dalam.
-        let mut message = error.to_string();
-        let mut source = error.source();
-        while let Some(inner) = source {
-            message = inner.to_string();
-            source = inner.source();
+        Self::new(ErrorKind::Connection, root_cause(&error))
+    }
+
+    /// Ubah error dari driver MySQL. `sql` dipakai untuk mencari posisi error.
+    pub fn from_mysql(error: mysql_async::Error, sql: &str) -> Self {
+        use mysql_async::{DriverError, Error};
+        match error {
+            Error::Server(server) => {
+                let kind = match server.code {
+                    1317 => ErrorKind::Cancelled,
+                    // Server dimatikan, atau koneksi diputus karena terlalu lama diam.
+                    1053 | 1927 | 4031 => ErrorKind::Connection,
+                    _ => ErrorKind::Database,
+                };
+                Self {
+                    position: mysql_position(server.code, &server.message, sql),
+                    code: Some(server.code.to_string()),
+                    ..Self::new(kind, server.message)
+                }
+            }
+            Error::Io(_) | Error::Driver(DriverError::ConnectionClosed) if !sql.is_empty() => {
+                Self::disconnected()
+            }
+            other => Self::new(ErrorKind::Connection, root_cause(&other)),
         }
-        Self::new(ErrorKind::Connection, message)
+    }
+
+    pub fn disconnected() -> Self {
+        Self::new(
+            ErrorKind::Connection,
+            "Koneksi ke server terputus. Jalankan lagi untuk menyambung ulang.",
+        )
+    }
+}
+
+/// Error jaringan biasanya membungkus penyebab aslinya, jadi ambil yang paling dalam.
+fn root_cause(error: &dyn std::error::Error) -> String {
+    let mut cause = error;
+    while let Some(inner) = cause.source() {
+        cause = inner;
+    }
+    cause.to_string()
+}
+
+/// MySQL tidak mengirim posisi error, jadi dicari dari pesannya. None kalau tidak bisa dipastikan.
+fn mysql_position(code: u16, message: &str, sql: &str) -> Option<usize> {
+    let byte = match code {
+        // Syntax error: "... near 'FORM orders' at line 2". Potongannya paling panjang 80 karakter.
+        1064 => {
+            let (before, line) = message.rsplit_once("' at line ")?;
+            let near = before.split_once("near '")?.1;
+            if near.is_empty() {
+                return None;
+            }
+            if sql.ends_with(near) {
+                sql.len() - near.len()
+            } else {
+                let lines_before = line.trim().parse::<usize>().ok()?.saturating_sub(1);
+                let start: usize = sql
+                    .split_inclusive('\n')
+                    .take(lines_before)
+                    .map(str::len)
+                    .sum();
+                start + sql[start..].find(near)?
+            }
+        }
+        // Kolom, tabel, atau fungsi tidak ada. Namanya ditandai hanya kalau muncul tepat sekali.
+        1054 | 1146 => {
+            let name = message.split('\'').nth(1)?;
+            only_word(sql, name).or_else(|| only_word(sql, name.rsplit('.').next()?))?
+        }
+        _ => return None,
+    };
+    Some(sql[..byte].encode_utf16().count())
+}
+
+/// Letak `word` di `sql` kalau muncul sebagai kata utuh tepat sekali.
+fn only_word(sql: &str, word: &str) -> Option<usize> {
+    let part_of_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut found = sql.match_indices(word).filter(|(at, _)| {
+        !sql[..*at].ends_with(part_of_word) && !sql[at + word.len()..].starts_with(part_of_word)
+    });
+    match (found.next(), found.next()) {
+        (Some((at, _)), None) if !word.is_empty() => Some(at),
+        _ => None,
     }
 }
 
@@ -112,12 +188,57 @@ impl From<keyring::Error> for AppError {
 
 #[cfg(test)]
 mod tests {
-    use super::utf16_offset;
+    use super::{mysql_position, utf16_offset};
 
     #[test]
     fn posisi_error_dihitung_dalam_utf16() {
         assert_eq!(utf16_offset("SELECT x", 8), 7);
         // Emoji adalah satu karakter di PostgreSQL, tapi dua unit di JavaScript.
         assert_eq!(utf16_offset("SELECT '😀', x", 13), 13);
+    }
+
+    #[test]
+    fn posisi_error_mysql_dicari_dari_pesannya() {
+        let syntax = |near: &str, line: usize| {
+            format!(
+                "You have an error in your SQL syntax; check the manual near '{near}' at line {line}"
+            )
+        };
+        let at = |code, message: &str, sql: &str| mysql_position(code, message, sql);
+
+        assert_eq!(
+            at(1064, &syntax("FORM t", 2), "SELECT '😀'\nFORM t"),
+            Some(12)
+        );
+        // Potongan 80 karakter tidak sampai ke akhir query, jadi dicari mulai dari barisnya.
+        assert_eq!(
+            at(1064, &syntax("x x", 2), "SELECT 'x x'\nx x, 'lanjutan'"),
+            Some(13)
+        );
+        assert_eq!(at(1064, &syntax("", 1), "SELECT"), None);
+
+        let column = "Unknown column 'o.totl' in 'field list'";
+        assert_eq!(at(1054, column, "SELECT o.totl FROM orders o"), Some(7));
+        assert_eq!(
+            at(
+                1146,
+                "Table 'toko.ordr' doesn't exist",
+                "SELECT * FROM ordr"
+            ),
+            Some(14)
+        );
+        // Lebih dari satu kemungkinan: lebih baik tidak menandai daripada salah.
+        assert_eq!(
+            at(1054, "Unknown column 'a' in 'field list'", "SELECT a, a"),
+            None
+        );
+        assert_eq!(
+            at(
+                1062,
+                "Duplicate entry 'a' for key 'b'",
+                "INSERT INTO b VALUES ('a')"
+            ),
+            None
+        );
     }
 }

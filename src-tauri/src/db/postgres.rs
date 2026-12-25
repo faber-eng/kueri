@@ -1,4 +1,5 @@
 use super::sql::{is_plain_read, transaction_change};
+use super::{BATCH, CONNECT_TIMEOUT, busy, read_ca};
 use crate::error::{AppError, ErrorKind};
 use crate::model::*;
 use futures_util::{StreamExt, TryStreamExt, future::poll_fn};
@@ -7,12 +8,9 @@ use postgres_native_tls::MakeTlsConnector;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::{AsyncMessage, CancelToken, Client, Config, SimpleQueryMessage, config};
-
-/// Baris dikirim ke UI per kelompok, supaya tidak ada satu pesan IPC untuk tiap baris.
-const BATCH: usize = 200;
 
 pub struct PostgresSession {
     client: Client,
@@ -45,7 +43,7 @@ impl PostgresSession {
             .user(&connection.user)
             .dbname(&connection.database)
             .application_name("Kueri")
-            .connect_timeout(Duration::from_secs(10))
+            .connect_timeout(CONNECT_TIMEOUT)
             .ssl_mode(match connection.ssl_mode {
                 SslMode::Disable => config::SslMode::Disable,
                 SslMode::Prefer => config::SslMode::Prefer,
@@ -197,7 +195,7 @@ impl PostgresSession {
         mut emit: impl FnMut(QueryEvent) + Send,
     ) -> Result<QuerySummary, AppError> {
         if self.busy.swap(true, Ordering::Acquire) {
-            return Err(AppError::app("Session ini masih menjalankan query lain."));
+            return Err(busy());
         }
         let _guard = BusyGuard(&self.busy);
         self.notices.lock().unwrap().clear();
@@ -305,10 +303,7 @@ impl PostgresSession {
 
     fn query_error(&self, error: tokio_postgres::Error, sql: &str) -> AppError {
         if self.client.is_closed() {
-            return AppError::new(
-                ErrorKind::Connection,
-                "Koneksi ke server terputus. Jalankan lagi untuk menyambung ulang.",
-            );
+            return AppError::disconnected();
         }
         AppError::from_postgres(error, sql)
     }
@@ -328,27 +323,10 @@ fn tls_connector(connection: &Connection) -> Result<MakeTlsConnector, AppError> 
     builder
         .danger_accept_invalid_certs(!verify)
         .danger_accept_invalid_hostnames(connection.ssl_mode != SslMode::VerifyFull);
-    if let Some(path) = connection
-        .ca_path
-        .as_deref()
-        .filter(|path| verify && !path.is_empty())
-    {
-        let pem = std::fs::read(expand_home(path)).map_err(|error| {
-            AppError::new(
-                ErrorKind::Connection,
-                format!("File CA {path} tidak terbaca: {error}"),
-            )
-        })?;
+    if let Some(pem) = read_ca(connection)? {
         builder.add_root_certificate(Certificate::from_pem(&pem).map_err(tls_error)?);
     }
     Ok(MakeTlsConnector::new(builder.build().map_err(tls_error)?))
-}
-
-fn expand_home(path: &str) -> String {
-    match (path.strip_prefix("~/"), std::env::var("HOME")) {
-        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
-        _ => path.to_string(),
-    }
 }
 
 /// Nama tipe dari `format_type` benar tapi panjang. Pakai alias resminya supaya muat di explorer.

@@ -1,0 +1,451 @@
+//! Tes terhadap server MySQL sungguhan. Cara menjalankannya ada di README.
+//! Tiap tes membuat lalu menghapus databasenya sendiri, dengan nama berawalan kueri_tes_.
+
+use kueri_lib::db::Session;
+use kueri_lib::error::{AppError, ErrorKind};
+use kueri_lib::model::*;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+fn env(name: &str, default: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| default.to_string())
+}
+
+fn connection() -> Connection {
+    Connection {
+        id: String::new(),
+        name: "tes".into(),
+        engine: Engine::Mysql,
+        host: env("KUERI_TEST_MYSQL_HOST", "127.0.0.1"),
+        port: env("KUERI_TEST_MYSQL_PORT", "3306").parse().unwrap(),
+        user: env("KUERI_TEST_MYSQL_USER", "root"),
+        database: String::new(),
+        ssl_mode: SslMode::Prefer,
+        ca_path: None,
+        environment: Environment::Lokal,
+        read_only: false,
+    }
+}
+
+async fn connect(connection: &Connection) -> Result<Session, AppError> {
+    let password = std::env::var("KUERI_TEST_MYSQL_PASSWORD").ok();
+    Session::connect(connection, password.as_deref()).await
+}
+
+async fn session() -> Session {
+    connect(&connection()).await.unwrap()
+}
+
+/// Database kosong untuk satu tes, langsung dipakai oleh session-nya.
+async fn session_with_database(name: &str) -> Session {
+    let session = session().await;
+    exec(&session, &format!("DROP DATABASE IF EXISTS {name}")).await;
+    exec(&session, &format!("CREATE DATABASE {name}")).await;
+    exec(&session, &format!("USE {name}")).await;
+    session
+}
+
+async fn run(
+    session: &Session,
+    sql: &str,
+    limit: usize,
+) -> (Vec<ResultColumn>, Vec<Row>, QuerySummary) {
+    let (mut columns, mut rows) = (Vec::new(), Vec::new());
+    let summary = session
+        .run(sql, limit, |event| match event {
+            QueryEvent::Columns { columns: c } => columns = c,
+            QueryEvent::Rows { rows: r } => rows.extend(r),
+        })
+        .await
+        .unwrap_or_else(|error| panic!("{sql}: {error:?}"));
+    (columns, rows, summary)
+}
+
+async fn exec(session: &Session, sql: &str) -> QuerySummary {
+    run(session, sql, 500).await.2
+}
+
+async fn value(session: &Session, sql: &str) -> Option<String> {
+    run(session, sql, 1).await.1[0][0].clone()
+}
+
+async fn error(session: &Session, sql: &str) -> AppError {
+    session.run(sql, 500, |_| {}).await.unwrap_err()
+}
+
+/// 1.000.000 baris tanpa perlu membuat tabel.
+const MILLION: &str = "WITH d AS (SELECT 0 n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3
+    UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9)
+    SELECT a.n FROM d a, d b, d c, d e, d f, d g";
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn nilai_dan_tipe_tidak_berubah() {
+    let session = session_with_database("kueri_tes_tipe").await;
+    exec(
+        &session,
+        "CREATE TABLE t (
+            besar bigint unsigned, uang decimal(12,2), aktif tinyint(1), waktu datetime(6), stempel timestamp NULL,
+            kosong varchar(10), hampa varchar(10), nama varchar(20), pilihan enum('a','b'), tanda set('x','y'),
+            data json, isi blob, kunci binary(3), saklar bit(9), catatan text, hari date, nol date)",
+    )
+    .await;
+    exec(&session, "SET SESSION sql_mode = ''").await;
+    exec(
+        &session,
+        "INSERT INTO t VALUES (18446744073709551615, 0.10, 1, '2026-12-25 09:10:11.123456', '2026-12-25 01:02:03',
+            NULL, '', 'Ayu 😀', 'b', 'x,y', '{\"a\": 1}', 0xff00, 0x010203, b'100000001', 'halo', '2026-02-01', '0000-00-00')",
+    )
+    .await;
+    let (columns, rows, _) = run(&session, "SELECT * FROM t", 500).await;
+    let actual: Vec<(&str, Option<&str>)> = columns
+        .iter()
+        .zip(&rows[0])
+        .map(|(column, value)| (column.type_name.as_str(), value.as_deref()))
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("bigint unsigned", Some("18446744073709551615")),
+            ("decimal", Some("0.10")),
+            ("tinyint", Some("1")),
+            ("datetime", Some("2026-12-25 09:10:11.123456")),
+            ("timestamp", Some("2026-12-25 01:02:03")),
+            ("varchar", None),
+            ("varchar", Some("")),
+            ("varchar", Some("Ayu 😀")),
+            ("enum", Some("b")),
+            ("set", Some("x,y")),
+            ("json", Some("{\"a\": 1}")),
+            ("blob", Some("0xff00")),
+            ("binary", Some("0x010203")),
+            ("bit", Some("257")),
+            ("text", Some("halo")),
+            ("date", Some("2026-02-01")),
+            ("date", Some("0000-00-00")),
+        ]
+    );
+    assert!(columns[0].numeric && columns[1].numeric && !columns[3].numeric);
+    exec(&session, "DROP DATABASE kueri_tes_tipe").await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn hasil_besar_dipotong_dan_session_tetap_bisa_dipakai() {
+    let session = session().await;
+    let started = Instant::now();
+    let (_, rows, summary) = run(&session, MILLION, 500).await;
+    assert_eq!(rows.len(), 500);
+    assert!(summary.truncated && summary.can_load_more);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(value(&session, "SELECT 1").await.as_deref(), Some("1"));
+    // Tepat di batas berarti tidak terpotong.
+    let exact = run(&session, &format!("{MILLION} LIMIT 500"), 500).await.2;
+    assert!(!exact.truncated);
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn hasil_terpotong_tidak_membatalkan_transaksi() {
+    let session = session_with_database("kueri_tes_transaksi").await;
+    exec(&session, "CREATE TABLE t (id int PRIMARY KEY)").await;
+    exec(&session, "START TRANSACTION").await;
+    assert_eq!(
+        exec(&session, "INSERT INTO t VALUES (1), (2)")
+            .await
+            .affected,
+        Some(2)
+    );
+    assert!(run(&session, MILLION, 10).await.2.truncated);
+    exec(&session, "COMMIT").await;
+    assert_eq!(
+        value(&session, "SELECT count(*) FROM t").await.as_deref(),
+        Some("2")
+    );
+    exec(&session, "DROP DATABASE kueri_tes_transaksi").await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn cancel_menghentikan_query() {
+    let session = Arc::new(session().await);
+    // Tidak ada query yang berjalan: tidak boleh mengganggu query berikutnya.
+    session.cancel().await.unwrap();
+    assert_eq!(value(&session, "SELECT 1").await.as_deref(), Some("1"));
+
+    let running = session.clone();
+    let started = Instant::now();
+    let query = tokio::spawn(async move {
+        // Dibuat berat supaya server benar-benar bekerja, bukan cuma tidur.
+        running
+            .run(
+                &format!(
+                    "SELECT count(*), sum(sha2(x.n, 512)) FROM ({MILLION}) x JOIN ({MILLION}) y"
+                ),
+                500,
+                |_| {},
+            )
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(error(&session, "SELECT 1").await.kind, ErrorKind::App);
+    session.cancel().await.unwrap();
+    assert_eq!(query.await.unwrap().unwrap_err().kind, ErrorKind::Cancelled);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert_eq!(value(&session, "SELECT 2").await.as_deref(), Some("2"));
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn error_menyebut_posisinya() {
+    let session = session_with_database("kueri_tes_error").await;
+    exec(&session, "CREATE TABLE orders (id int, total int)").await;
+    for (sql, code, word) in [
+        ("SELECT '😀', id,\n  totl FROM orders", "1054", "totl"),
+        ("SELECT id\nFORM orders", "1064", "orders"),
+        (
+            "SELECT id\nFROM orders\nWHERE = 1 AND 'teks yang panjang sekali supaya potongan pesannya tidak sampai ke ujung query ini'",
+            "1064",
+            "= 1",
+        ),
+        ("SELECT * FROM ordr", "1146", "ordr"),
+    ] {
+        let error = error(&session, sql).await;
+        assert_eq!(
+            (error.kind, error.code.as_deref()),
+            (ErrorKind::Database, Some(code)),
+            "{error:?}"
+        );
+        let units: Vec<u16> = sql
+            .encode_utf16()
+            .skip(error.position.expect(sql))
+            .collect();
+        let rest = String::from_utf16(&units).unwrap();
+        assert!(
+            rest.starts_with(word),
+            "{sql}: menunjuk ke {rest}, pesan: {}",
+            error.message
+        );
+    }
+    exec(&session, "DROP DATABASE kueri_tes_error").await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn peringatan_dan_procedure() {
+    let session = session_with_database("kueri_tes_procedure").await;
+    let summary = exec(&session, "DROP TABLE IF EXISTS tidak_ada").await;
+    assert_eq!(summary.notices.len(), 1, "{summary:?}");
+    assert!(summary.notices[0].starts_with("NOTE: Unknown table"));
+
+    exec(
+        &session,
+        "CREATE PROCEDURE dua() BEGIN SELECT 1 AS a; SELECT 2 AS b; END",
+    )
+    .await;
+    let (columns, rows, _) = run(&session, "CALL dua()", 500).await;
+    assert_eq!((columns[0].name.as_str(), rows.len()), ("a", 1));
+    assert_eq!(value(&session, "SELECT 3").await.as_deref(), Some("3"));
+    exec(&session, "DROP DATABASE kueri_tes_procedure").await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn koneksi_read_only_menolak_perubahan() {
+    let writer = session_with_database("kueri_tes_read_only").await;
+    exec(&writer, "CREATE TABLE t (id int)").await;
+    exec(&writer, "INSERT INTO t VALUES (1)").await;
+
+    let reader = connect(&Connection {
+        read_only: true,
+        database: "kueri_tes_read_only".into(),
+        ..connection()
+    })
+    .await
+    .unwrap();
+    for sql in [
+        "DELETE FROM t",
+        "DROP TABLE t",
+        "CREATE TABLE u (id int)",
+        "TRUNCATE t",
+    ] {
+        assert_eq!(
+            error(&reader, sql).await.code.as_deref(),
+            Some("1792"),
+            "{sql}"
+        );
+    }
+    assert_eq!(
+        value(&reader, "SELECT count(*) FROM t").await.as_deref(),
+        Some("1")
+    );
+    exec(&writer, "DROP DATABASE kueri_tes_read_only").await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn struktur_tabel_terbaca() {
+    let session = session_with_database("kueri_tes_struktur").await;
+    exec(&session, "CREATE TABLE customers (id bigint unsigned AUTO_INCREMENT PRIMARY KEY, email varchar(80) UNIQUE)").await;
+    exec(
+        &session,
+        "CREATE TABLE orders (id int, baris int, customer_id bigint unsigned NOT NULL, total decimal(12,2),
+            PRIMARY KEY (id, baris), KEY idx_total (total), KEY idx_ekspresi ((total * 2)),
+            CONSTRAINT fk_customer FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE)",
+    )
+    .await;
+    exec(
+        &session,
+        "CREATE VIEW mahal AS SELECT * FROM orders WHERE total > 100",
+    )
+    .await;
+
+    let schemas = session.schemas().await.unwrap();
+    // Database yang sedang dipakai ada di urutan pertama, dan database sistem tidak ikut.
+    assert_eq!(schemas[0], "kueri_tes_struktur");
+    assert!(!schemas.iter().any(|name| name == "mysql"));
+
+    let relations = session.relations("kueri_tes_struktur").await.unwrap();
+    let names: Vec<_> = relations
+        .iter()
+        .map(|r| (r.name.as_str(), r.kind))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("customers", RelationKind::Table),
+            ("orders", RelationKind::Table),
+            ("mahal", RelationKind::View)
+        ]
+    );
+
+    let details = session
+        .table_details("kueri_tes_struktur", "orders")
+        .await
+        .unwrap();
+    let columns: Vec<_> = details
+        .columns
+        .iter()
+        .map(|c| {
+            (
+                c.name.as_str(),
+                c.type_name.as_str(),
+                c.nullable,
+                c.primary_key,
+                c.foreign_key,
+            )
+        })
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            ("id", "int", false, true, false),
+            ("baris", "int", false, true, false),
+            ("customer_id", "bigint unsigned", false, false, true),
+            ("total", "decimal(12,2)", true, false, false),
+        ]
+    );
+    let keys: Vec<_> = details.keys.iter().map(|k| k.definition.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "PRIMARY KEY (id, baris)",
+            "FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE"
+        ]
+    );
+    let indexes: Vec<_> = details
+        .indexes
+        .iter()
+        .map(|i| i.definition.as_str())
+        .collect();
+    assert_eq!(
+        indexes,
+        [
+            "PRIMARY KEY (id, baris) USING BTREE",
+            "INDEX (customer_id) USING BTREE",
+            "INDEX ((ekspresi)) USING BTREE",
+            "INDEX (total) USING BTREE"
+        ]
+    );
+    exec(&session, "DROP DATABASE kueri_tes_struktur").await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn gagal_menyambung_dijelaskan() {
+    let failure = async |change: fn(&mut Connection)| {
+        let mut target = connection();
+        change(&mut target);
+        match connect(&target).await {
+            Ok(_) => panic!("seharusnya gagal"),
+            Err(error) => error,
+        }
+    };
+    let refused = failure(|c| c.port = 1).await;
+    assert_eq!(refused.kind, ErrorKind::Connection);
+    assert!(
+        refused.message.to_lowercase().contains("refused"),
+        "{refused:?}"
+    );
+    let user = failure(|c| c.user = "tidak_ada".into()).await;
+    assert_eq!(
+        (user.kind, user.code.as_deref()),
+        (ErrorKind::Connection, Some("1045"))
+    );
+    let database = failure(|c| c.database = "tidak_ada".into()).await;
+    assert_eq!(
+        (database.kind, database.code.as_deref()),
+        (ErrorKind::Connection, Some("1049"))
+    );
+
+    // Koneksi yang diputus server dilaporkan sebagai masalah koneksi, supaya UI menyambung ulang.
+    let (victim, killer) = (session().await, session().await);
+    let id = value(&victim, "SELECT CONNECTION_ID()").await.unwrap();
+    exec(&killer, &format!("KILL {id}")).await;
+    assert_eq!(error(&victim, "SELECT 1").await.kind, ErrorKind::Connection);
+}
+
+/// KUERI_TEST_MYSQL_CA berisi file CA milik server tes. Sertifikatnya harus untuk nama localhost.
+#[tokio::test]
+#[ignore = "butuh server MySQL dengan SSL"]
+async fn sertifikat_diperiksa_sesuai_mode_ssl() {
+    let Ok(ca) = std::env::var("KUERI_TEST_MYSQL_CA") else {
+        eprintln!("dilewati: KUERI_TEST_MYSQL_CA belum diisi");
+        return;
+    };
+    let with = |ssl_mode, ca_path: Option<&str>, host: &str| Connection {
+        ssl_mode,
+        ca_path: ca_path.map(str::to_string),
+        host: host.into(),
+        ..connection()
+    };
+    let cipher = "SELECT variable_value <> '' FROM performance_schema.session_status WHERE variable_name = 'Ssl_cipher'";
+    for (mode, encrypted) in [
+        (SslMode::Disable, "0"),
+        (SslMode::Prefer, "1"),
+        (SslMode::Require, "1"),
+    ] {
+        let session = connect(&with(mode, None, "localhost")).await.unwrap();
+        assert_eq!(
+            value(&session, cipher).await.as_deref(),
+            Some(encrypted),
+            "{mode:?}"
+        );
+    }
+    assert!(
+        connect(&with(SslMode::VerifyFull, None, "localhost"))
+            .await
+            .is_err()
+    );
+    connect(&with(SslMode::VerifyFull, Some(&ca), "localhost"))
+        .await
+        .unwrap();
+    assert!(
+        connect(&with(SslMode::VerifyFull, Some(&ca), "127.0.0.1"))
+            .await
+            .is_err()
+    );
+    connect(&with(SslMode::VerifyCa, Some(&ca), "127.0.0.1"))
+        .await
+        .unwrap();
+}

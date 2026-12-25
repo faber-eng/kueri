@@ -3,7 +3,8 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { deleteConnection, openDialog, saveConnection } from "../actions";
 import { testConnection, toAppError } from "../lib/api";
 import { parseConnectionUrl } from "../lib/connectionUrl";
-import { ENVIRONMENTS, type AppError, type Connection, type Environment, type SslMode } from "../lib/types";
+import { ENGINES } from "../lib/engines";
+import { ENVIRONMENTS, type AppError, type Connection, type Engine, type Environment, type SslMode } from "../lib/types";
 import { useApp } from "../store";
 import { Modal } from "./Modal";
 
@@ -22,6 +23,7 @@ interface Draft extends Omit<Connection, "port"> {
 const EMPTY: Draft = {
   id: "",
   name: "",
+  engine: "postgres",
   host: "localhost",
   port: "5432",
   user: "",
@@ -47,7 +49,7 @@ function validate(draft: Draft, connections: Connection[]): Errors {
     errors.port = "Port 1 sampai 65535.";
   }
   if (!draft.user.trim()) errors.user = "Isi user database.";
-  if (!draft.database.trim()) errors.database = "Isi nama database.";
+  if (ENGINES[draft.engine].databaseRequired && !draft.database.trim()) errors.database = "Isi nama database.";
   return errors;
 }
 
@@ -95,6 +97,13 @@ export function ConnectionDialog({ id }: { id: string | null }) {
     });
     attempt.current++; // Hasil test untuk isian lama tidak berlaku lagi.
     setStatus(IDLE);
+  };
+
+  const changeEngine = (engine: Engine) => {
+    // Port yang masih bawaan ikut berganti, port yang diisi sendiri dibiarkan.
+    const usesDefaultPort = draft.port === String(ENGINES[draft.engine].port);
+    change({ engine, port: usesDefaultPort ? String(ENGINES[engine].port) : draft.port });
+    setErrors({});
   };
 
   const check = (ignore: (keyof Draft)[] = []): boolean => {
@@ -178,13 +187,28 @@ export function ConnectionDialog({ id }: { id: string | null }) {
         </nav>
         <form className="content" id="connection-form" ref={form} noValidate onSubmit={(event) => void save(event)}>
           <fieldset>
-            <legend>Server PostgreSQL</legend>
+            <legend>Server</legend>
+            <div className="field full">
+              <div className="segments">
+                {(Object.keys(ENGINES) as Engine[]).map((engine) => (
+                  <label key={engine}>
+                    <input
+                      type="radio"
+                      name="engine"
+                      checked={draft.engine === engine}
+                      onChange={() => changeEngine(engine)}
+                    />
+                    {ENGINES[engine].label}
+                  </label>
+                ))}
+              </div>
+            </div>
             {!id && (
               <Field id="url" label="Tempel URL koneksi (opsional)" size="full" hint="Isian di bawah terisi otomatis dari URL.">
                 {(props) => (
                   <input
                     {...props}
-                    placeholder="postgresql://user@host:5432/database"
+                    placeholder={ENGINES[draft.engine].urlExample}
                     onChange={(event) => {
                       const parsed = parseConnectionUrl(event.target.value);
                       if (!parsed) return;
@@ -217,7 +241,7 @@ export function ConnectionDialog({ id }: { id: string | null }) {
                 />
               )}
             </Field>
-            {text("database", "Database", "full")}
+            {text("database", ENGINES[draft.engine].databaseRequired ? "Database" : "Database (opsional)", "full")}
           </fieldset>
           <fieldset>
             <legend>Keamanan</legend>

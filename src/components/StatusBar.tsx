@@ -1,4 +1,5 @@
 import { LockSimple } from "@phosphor-icons/react";
+import { ENGINES } from "../lib/engines";
 import { ENVIRONMENTS } from "../lib/types";
 import { useApp } from "../store";
 
@@ -14,7 +15,7 @@ export function StatusBar() {
         <>
           <b>{ENVIRONMENTS[connection.environment]}</b>
           <span>{connection.name}</span>
-          <span>PostgreSQL</span>
+          <span>{ENGINES[connection.engine].label}</span>
           {connection.readOnly && (
             <span>
               <LockSimple aria-hidden />

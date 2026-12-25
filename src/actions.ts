@@ -1,5 +1,6 @@
 import * as api from "./lib/api";
-import { qualifiedName, statementAt, type Statement } from "./lib/sql";
+import { ENGINES, qualifiedName } from "./lib/engines";
+import { statementAt, type Statement } from "./lib/sql";
 import { formatDuration, formatNumber } from "./lib/format";
 import type { AppError, Connection, QuerySummary } from "./lib/types";
 import { useApp, type Dialog, type Run, type Tab } from "./store";
@@ -31,6 +32,8 @@ export async function start() {
 }
 
 /* ---------- koneksi ---------- */
+
+const findConnection = (id: string) => get().connections.find((connection) => connection.id === id);
 
 export async function saveConnection(connection: Connection, password: string | null) {
   const saved = await api.saveConnection(connection, password);
@@ -118,10 +121,12 @@ export async function loadNode(path: string[]) {
         ? await api.listRelations(session, schema)
         : await api.listSchemas(session);
     finish({ status: "ready", data });
-    // Schema tunggal atau public langsung dibuka, supaya daftar tabel terlihat dengan satu klik.
+    // Schema bawaan atau satu-satunya langsung dibuka, supaya daftar tabel terlihat dengan satu klik.
     if (!schema) {
       const schemas = data as string[];
-      const first = schemas.includes("public") ? "public" : schemas.length === 1 ? schemas[0] : null;
+      const connection = findConnection(connectionId);
+      const preferred = connection && ENGINES[connection.engine].defaultSchema(connection);
+      const first = schemas.find((name) => name === preferred) ?? (schemas.length === 1 ? schemas[0] : null);
       if (first && get().expanded[nodeKey([connectionId, first])] === undefined) toggleNode([connectionId, first]);
     }
   } catch (reason) {
@@ -284,7 +289,9 @@ export function describe(summary: QuerySummary): string {
 export async function runStatement(tabId: string, statement?: Statement, limit = ROW_LIMIT) {
   const tab = findTab(tabId);
   if (!tab || tab.run?.status === "running") return;
-  const target = statement ?? statementAt(tab.content, cursors.get(tabId) ?? 0);
+  const connection = findConnection(tab.connectionId);
+  if (!connection) return;
+  const target = statement ?? statementAt(tab.content, cursors.get(tabId) ?? 0, connection.engine);
   if (!target) return notify("Tulis query dulu di console.");
 
   const id = nextRunId++;
@@ -348,6 +355,8 @@ export async function cancelRun(tabId: string) {
 }
 
 export function previewTable(connectionId: string, schema: string, table: string) {
-  const tabId = newConsole(connectionId, `SELECT * FROM ${qualifiedName(schema, table)};`);
+  const connection = findConnection(connectionId);
+  if (!connection) return;
+  const tabId = newConsole(connectionId, `SELECT * FROM ${qualifiedName(connection, schema, table)};`);
   if (tabId) void runStatement(tabId);
 }

@@ -4,9 +4,10 @@
 fn skip_leading(mut sql: &str) -> &str {
     loop {
         sql = sql.trim_start_matches(|c: char| c.is_whitespace() || c == '(');
-        if let Some(rest) = sql.strip_prefix("--") {
+        if let Some(rest) = sql.strip_prefix("--").or_else(|| sql.strip_prefix('#')) {
             sql = rest.split_once('\n').map_or("", |(_, after)| after);
-        } else if let Some(rest) = sql.strip_prefix("/*") {
+        } else if let Some(rest) = sql.strip_prefix("/*").filter(|rest| !rest.starts_with('!')) {
+            // Isi /*! ... */ dijalankan oleh MySQL, jadi bukan komentar.
             sql = rest.split_once("*/").map_or("", |(_, after)| after);
         } else {
             return sql;
@@ -68,6 +69,8 @@ mod tests {
         ));
         assert!(!is_plain_read("INSERT INTO t VALUES (1) RETURNING id"));
         assert!(!is_plain_read("EXPLAIN ANALYZE DELETE FROM t"));
+        assert!(is_plain_read("# catatan\nSELECT 1"));
+        assert!(!is_plain_read("/*! DELETE FROM t */"));
         assert!(!is_plain_read(""));
     }
 

@@ -1,5 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Engine {
+    /// Bawaan, karena koneksi yang disimpan v0.1 belum mencatat jenis database.
+    #[default]
+    Postgres,
+    Mysql,
+}
+
 /// Sama dengan `sslmode` di libpq.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -27,9 +36,12 @@ pub struct Connection {
     #[serde(default)]
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub engine: Engine,
     pub host: String,
     pub port: u16,
     pub user: String,
+    /// Boleh kosong di MySQL.
     pub database: String,
     pub ssl_mode: SslMode,
     #[serde(default)]

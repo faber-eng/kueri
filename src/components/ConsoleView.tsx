@@ -8,6 +8,7 @@ import { SqlEditor } from "./SqlEditor";
 export function ConsoleView({ tab }: { tab: Tab }) {
   const connections = useApp((state) => state.connections);
   const layout = useApp((state) => state.layout);
+  const engine = connections.find((connection) => connection.id === tab.connectionId)?.engine ?? "postgres";
   const running = tab.run?.status === "running";
   return (
     <div className="console">
@@ -43,7 +44,7 @@ export function ConsoleView({ tab }: { tab: Tab }) {
           </select>
         </label>
       </div>
-      <SqlEditor tab={tab} />
+      <SqlEditor tab={tab} engine={engine} />
       {layout.results && (
         <>
           <Splitter

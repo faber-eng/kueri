@@ -1,11 +1,13 @@
 // Bentuk data yang dikirim backend. Pasangannya ada di src-tauri/src/model.rs dan error.rs.
 
+export type Engine = "postgres" | "mysql";
 export type SslMode = "disable" | "prefer" | "require" | "verify-ca" | "verify-full";
 export type Environment = "lokal" | "staging" | "prod";
 
 export interface Connection {
   id: string;
   name: string;
+  engine: Engine;
   host: string;
   port: number;
   user: string;

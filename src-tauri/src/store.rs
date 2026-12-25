@@ -109,12 +109,13 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Environment, SslMode};
+    use crate::model::{Engine, Environment, SslMode};
 
     fn connection(id: &str) -> Connection {
         Connection {
             id: id.into(),
             name: "toko_dev".into(),
+            engine: Engine::Mysql,
             host: "localhost".into(),
             port: 5432,
             user: "dev".into(),
@@ -134,6 +135,21 @@ mod tests {
         saved.port = 5433;
         store.save_connection(&saved).unwrap();
         assert_eq!(store.connections().unwrap(), vec![saved]);
+    }
+
+    #[test]
+    fn koneksi_dari_versi_lama_dibaca_sebagai_postgres() {
+        let store = Store::in_memory().unwrap();
+        let mut config = serde_json::to_value(connection("a")).unwrap();
+        config.as_object_mut().unwrap().remove("engine");
+        store
+            .db
+            .execute(
+                "INSERT INTO connections (id, config) VALUES ('a', ?1)",
+                [config.to_string()],
+            )
+            .unwrap();
+        assert_eq!(store.connection("a").unwrap().engine, Engine::Postgres);
     }
 
     #[test]

@@ -110,7 +110,7 @@ function NoTab() {
   return (
     <div className="message">
       <PlugsConnected className="big" aria-hidden />
-      <p>Hubungkan database PostgreSQL pertamamu. Password disimpan di Keychain, bukan di file config.</p>
+      <p>Hubungkan database PostgreSQL atau MySQL pertamamu. Password disimpan di Keychain, bukan di file config.</p>
       <button className="primary" onClick={() => openDialog({ kind: "connection", id: null })}>
         <Database aria-hidden />
         Tambah koneksi

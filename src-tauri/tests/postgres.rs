@@ -15,6 +15,7 @@ fn connection() -> Connection {
     Connection {
         id: String::new(),
         name: "tes".into(),
+        engine: Engine::Postgres,
         host: env("KUERI_TEST_HOST", "localhost"),
         port: env("KUERI_TEST_PORT", "5432").parse().unwrap(),
         user: env("KUERI_TEST_USER", "postgres"),

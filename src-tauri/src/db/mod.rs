@@ -1,15 +1,25 @@
 //! Satu pintu untuk semua database. Command dan UI hanya mengenal `Session`, tidak tahu
-//! database apa yang ada di baliknya. MySQL nanti cukup menambah satu varian di sini.
+//! database apa yang ada di baliknya. Menambah database berarti menambah satu varian di sini.
 
+mod mysql;
 mod postgres;
 mod sql;
 
-use crate::error::AppError;
-use crate::model::{Connection, QueryEvent, QuerySummary, Relation, TableDetails};
+use crate::error::{AppError, ErrorKind};
+use crate::model::{Connection, Engine, QueryEvent, QuerySummary, Relation, SslMode, TableDetails};
+use mysql::MysqlSession;
 use postgres::PostgresSession;
+use std::time::Duration;
+use tokio::io::AsyncReadExt;
+use tokio::net::TcpStream;
+
+/// Baris dikirim ke UI per kelompok, supaya tidak ada satu pesan IPC untuk tiap baris.
+const BATCH: usize = 200;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub enum Session {
-    Postgres(PostgresSession),
+    Postgres(Box<PostgresSession>),
+    Mysql(MysqlSession),
 }
 
 impl Session {
@@ -17,32 +27,64 @@ impl Session {
         connection: &Connection,
         password: Option<&str>,
     ) -> Result<Self, AppError> {
-        Ok(Self::Postgres(
-            PostgresSession::connect(connection, password).await?,
-        ))
+        let connecting = async {
+            Ok(match connection.engine {
+                Engine::Postgres => {
+                    let session = PostgresSession::connect(connection, password).await?;
+                    Self::Postgres(Box::new(session))
+                }
+                Engine::Mysql => Self::Mysql(MysqlSession::connect(connection, password).await?),
+            })
+        };
+        let error = match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
+            Ok(Ok(session)) => return Ok(session),
+            Ok(Err(error)) => error,
+            Err(_) => AppError::new(
+                ErrorKind::Connection,
+                "Server tidak menjawab dalam 10 detik. Cek jenis database, host, dan port-nya.",
+            ),
+        };
+        // Tanpa kode error berarti server-nya belum sempat menjawab dengan benar.
+        if connection.engine == Engine::Postgres
+            && error.code.is_none()
+            && server_speaks_first(connection).await
+        {
+            return Err(AppError::new(
+                ErrorKind::Connection,
+                format!(
+                    "Server di port {} bukan PostgreSQL. Cek jenis database dan port-nya.",
+                    connection.port
+                ),
+            ));
+        }
+        Err(error)
     }
 
     pub async fn server_version(&self) -> Result<String, AppError> {
         match self {
             Self::Postgres(session) => session.server_version().await,
+            Self::Mysql(session) => session.server_version().await,
         }
     }
 
     pub async fn schemas(&self) -> Result<Vec<String>, AppError> {
         match self {
             Self::Postgres(session) => session.schemas().await,
+            Self::Mysql(session) => session.schemas().await,
         }
     }
 
     pub async fn relations(&self, schema: &str) -> Result<Vec<Relation>, AppError> {
         match self {
             Self::Postgres(session) => session.relations(schema).await,
+            Self::Mysql(session) => session.relations(schema).await,
         }
     }
 
     pub async fn table_details(&self, schema: &str, table: &str) -> Result<TableDetails, AppError> {
         match self {
             Self::Postgres(session) => session.table_details(schema, table).await,
+            Self::Mysql(session) => session.table_details(schema, table).await,
         }
     }
 
@@ -55,6 +97,7 @@ impl Session {
     ) -> Result<QuerySummary, AppError> {
         match self {
             Self::Postgres(session) => session.run(sql, limit, emit).await,
+            Self::Mysql(session) => session.run(sql, limit, emit).await,
         }
     }
 
@@ -62,6 +105,43 @@ impl Session {
     pub async fn cancel(&self) -> Result<(), AppError> {
         match self {
             Self::Postgres(session) => session.cancel().await,
+            Self::Mysql(session) => session.cancel().await,
         }
     }
+}
+
+/// Server PostgreSQL selalu menunggu client bicara lebih dulu, sedangkan MySQL langsung menyapa.
+async fn server_speaks_first(connection: &Connection) -> bool {
+    let greeting = async {
+        let address = (connection.host.as_str(), connection.port);
+        let mut stream = TcpStream::connect(address).await.ok()?;
+        stream.read_u8().await.ok()
+    };
+    matches!(
+        tokio::time::timeout(Duration::from_secs(1), greeting).await,
+        Ok(Some(_))
+    )
+}
+
+fn busy() -> AppError {
+    AppError::app("Session ini masih menjalankan query lain.")
+}
+
+/// Isi file CA, kalau mode SSL-nya memeriksa sertifikat dan file-nya diisi.
+fn read_ca(connection: &Connection) -> Result<Option<Vec<u8>>, AppError> {
+    let verify = matches!(connection.ssl_mode, SslMode::VerifyCa | SslMode::VerifyFull);
+    let path = connection.ca_path.as_deref().unwrap_or_default();
+    if !verify || path.is_empty() {
+        return Ok(None);
+    }
+    let full = match (path.strip_prefix("~/"), std::env::var("HOME")) {
+        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
+        _ => path.to_string(),
+    };
+    std::fs::read(full).map(Some).map_err(|error| {
+        AppError::new(
+            ErrorKind::Connection,
+            format!("File CA {path} tidak terbaca: {error}"),
+        )
+    })
 }

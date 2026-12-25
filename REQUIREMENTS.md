@@ -77,8 +77,8 @@ Prinsip:
 ## v0.2: Bisa menggantikan DBeaver
 
 ### MySQL
-- [ ] Semua fitur v0.1 jalan di MySQL
-- [ ] Tidak ada logika khusus MySQL di UI
+- [x] Semua fitur v0.1 jalan di MySQL
+- [x] Komponen UI tidak punya logika khusus MySQL. Perbedaannya terkumpul di `src/lib/engines.ts` dan pemecah statement di `src/lib/sql.ts`
 
 ### Data editor
 - [ ] Filter `WHERE` dan `ORDER BY` di atas grid
@@ -133,7 +133,7 @@ Prinsip:
 | Panel dan tab | Komponen sendiri. dockview dipertimbangkan lagi kalau butuh split atau drag antar panel |
 | Ikon | Phosphor |
 | Driver PostgreSQL | `tokio-postgres`, TLS lewat `native-tls` |
-| Driver MySQL | `mysql_async` |
+| Driver MySQL | `mysql_async`, TLS lewat `native-tls` |
 | Penyimpanan lokal | SQLite (`rusqlite`) |
 | Keychain | `keyring` |
 | SSH tunnel | `russh` |
@@ -145,4 +145,6 @@ Prinsip:
 - **PostgreSQL dulu, lalu MySQL:** MySQL menjadi ujian apakah interface driver sudah benar.
 - **Result grid ditulis sendiri:** Glide Data Grid versi stabil belum mendukung React 19, dan grid baca dengan tinggi baris tetap cukup sederhana.
 - **Hasil yang dipotong:** server hanya disuruh berhenti kalau statement-nya pasti membaca saja dan tidak sedang di dalam transaksi. Selain itu, statement dibiarkan selesai supaya `INSERT ... RETURNING` tidak ikut batal.
-- **Mode read-only ditegakkan server** lewat `default_transaction_read_only`. Ini pagar untuk salah ketik, karena masih bisa dimatikan dengan `SET`. Untuk production, tetap pakai user database yang memang read-only.
+- **Posisi error di MySQL ditebak dari pesannya**, karena server tidak mengirim posisi. Kalau ada lebih dari satu kemungkinan, tidak ada yang ditandai.
+- **`CALL` di MySQL** bisa menghasilkan beberapa hasil, dan yang ditampilkan hanya yang pertama.
+- **Mode read-only ditegakkan server** lewat `default_transaction_read_only` di PostgreSQL dan `SET SESSION TRANSACTION READ ONLY` di MySQL. Ini pagar untuk salah ketik, karena masih bisa dimatikan dengan `SET`. Untuk production, tetap pakai user database yang memang read-only.
