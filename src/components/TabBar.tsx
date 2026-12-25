@@ -5,7 +5,7 @@ import { activateTab, hasUnsavedWork, newConsole, requestCloseTab } from "../act
 import { useApp, type Tab } from "../store";
 import { IconButton } from "./IconButton";
 
-function iconOf(tab: Tab): Icon {
+export function iconOf(tab: Tab): Icon {
   if (tab.kind === "table") return tab.view ? Eye : Table;
   return { console: TerminalWindow, ddl: FileSql }[tab.kind];
 }

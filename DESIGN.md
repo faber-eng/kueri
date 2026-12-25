@@ -88,7 +88,7 @@ Phosphor, regular, 16px. Satu arti memakai satu ikon di seluruh aplikasi. Tombol
 | `LinkSimple` | Foreign key, data terkait | `LockSimple` | Read-only |
 | `ListNumbers` | Index | `ClockCounterClockwise` | Riwayat |
 | `TerminalWindow` | Console, output | `Copy` | Salin |
-| `FileSql` | DDL | | |
+| `FileSql` | DDL | `MagnifyingGlass` | Cari apa saja |
 
 ## Ukuran dan bentuk
 

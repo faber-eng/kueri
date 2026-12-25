@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ClockCounterClockwise, Database, PlugsConnected, Rows, SidebarSimple, TerminalWindow, WarningCircle } from "@phosphor-icons/react";
+import { ClockCounterClockwise, Database, MagnifyingGlass, PlugsConnected, Rows, SidebarSimple, TerminalWindow, WarningCircle } from "@phosphor-icons/react";
 import { cancelRun, flushSaves, newConsole, openDialog, requestCloseTab, showHistory } from "./actions";
 import { ClearHistoryDialog } from "./components/ClearHistoryDialog";
 import { CloseTabDialog } from "./components/CloseTabDialog";
@@ -12,6 +12,7 @@ import { ExportDialog } from "./components/ExportDialog";
 import { IconButton } from "./components/IconButton";
 import { QuitDialog } from "./components/QuitDialog";
 import { RelatedDialog } from "./components/RelatedDialog";
+import { SearchDialog } from "./components/SearchDialog";
 import { Splitter } from "./components/Splitter";
 import { SubmitDialog } from "./components/SubmitDialog";
 import { StatusBar } from "./components/StatusBar";
@@ -51,9 +52,26 @@ export function App() {
         if (active) void Promise.all([cancelRun(active), cancelTableWork(active)]);
       }
     };
+    // Shift dua kali membuka pencarian. Tombol atau klik lain di antaranya membatalkan hitungan,
+    // supaya mengetik huruf besar tidak ikut membukanya.
+    let lastShift = -Infinity;
+    const onShift = (event: Event) => {
+      const alone = event instanceof KeyboardEvent && event.key === "Shift" && !event.metaKey && !event.ctrlKey && !event.altKey;
+      if (!alone) return void (lastShift = -Infinity);
+      if (event.repeat) return;
+      if (event.timeStamp - lastShift < 400 && useApp.getState().status === "ready" && !useApp.getState().dialog) {
+        lastShift = -Infinity;
+        return openDialog({ kind: "search" });
+      }
+      lastShift = event.timeStamp;
+    };
+    window.addEventListener("keydown", onShift, true);
+    window.addEventListener("mousedown", onShift, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", flushSaves);
     return () => {
+      window.removeEventListener("keydown", onShift, true);
+      window.removeEventListener("mousedown", onShift, true);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", flushSaves);
     };
@@ -75,6 +93,11 @@ export function App() {
             aria-pressed={layout.results}
             disabled={!!tab && tab.kind !== "console"}
             onClick={() => setLayout({ results: !layout.results })}
+          />
+          <IconButton
+            icon={MagnifyingGlass}
+            label="Cari apa saja (Shift dua kali)"
+            onClick={() => openDialog({ kind: "search" })}
           />
           <IconButton
             icon={ClockCounterClockwise}
@@ -109,6 +132,7 @@ export function App() {
       {dialog?.kind === "clearHistory" && <ClearHistoryDialog connectionId={dialog.connectionId} />}
       {dialog?.kind === "export" && <ExportDialog tabId={dialog.tabId} />}
       {dialog?.kind === "related" && <RelatedDialog {...dialog} />}
+      {dialog?.kind === "search" && <SearchDialog />}
       {dialog?.kind === "quit" && <QuitDialog />}
     </div>
   );

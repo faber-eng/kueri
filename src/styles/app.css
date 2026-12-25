@@ -1099,3 +1099,70 @@ dialog .choices {
   font: 13px var(--mono);
   text-overflow: ellipsis;
 }
+
+/* ---------- cari apa saja ---------- */
+.search {
+  display: flex;
+  flex-direction: column;
+  height: min(440px, 60vh);
+}
+.search input {
+  flex: none;
+  height: 34px;
+  margin: 12px 12px 8px;
+}
+.search ul {
+  flex: 1;
+  margin: 0;
+  padding: 0 0 6px;
+  overflow: auto;
+  list-style: none;
+}
+.search ul:empty {
+  display: none;
+}
+.search li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.search li[aria-selected="true"] {
+  background: var(--select);
+}
+.search li svg,
+.search small,
+.search em {
+  flex: none;
+  color: var(--redup);
+}
+.search li span,
+.search small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search small {
+  flex: 0 1 auto;
+  font-size: 13px;
+}
+.search em {
+  margin-left: auto;
+  padding-left: 16px;
+  font-style: normal;
+}
+.search .none {
+  padding: 8px 16px;
+  color: var(--redup);
+}
+dialog .hints {
+  gap: 16px;
+  color: var(--redup);
+}
+.hints span:not(.gap) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

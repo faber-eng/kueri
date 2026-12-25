@@ -114,6 +114,7 @@ export type Dialog =
   | { kind: "clearHistory"; connectionId: string | null }
   | { kind: "export"; tabId: string }
   | { kind: "related"; connectionId: string; title: string; items: Related[] }
+  | { kind: "search" }
   | { kind: "quit" }
   | null;
 

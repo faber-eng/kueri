@@ -4,7 +4,7 @@ import type { Catalog } from "./lib/completion";
 import { ENGINES } from "./lib/engines";
 import type { CatalogTable, Connection } from "./lib/types";
 
-/** Nama schema, tabel, dan kolom untuk autocomplete. Dimuat saat pertama kali dibutuhkan. */
+/** Nama schema, tabel, dan kolom untuk autocomplete dan pencarian. Dimuat saat pertama kali dibutuhkan. */
 
 interface Entry {
   data: unknown;
@@ -34,7 +34,7 @@ function read<T>(connectionId: string, key: string, load: (session: string) => P
         // Beberapa bagian bisa gagal bersamaan karena sebab yang sama, cukup satu pesan.
         const known = [...entries.values()].some((item) => item !== created && item.failedAt);
         created.failedAt = Date.now();
-        if (!known) notify(`Autocomplete tidak bisa membaca tabel: ${error.message}`);
+        if (!known) notify(`Daftar tabel tidak bisa dibaca: ${error.message}`);
       })
       .finally(() => (created.loading = null));
     entries.set(key, (entry = created));
@@ -58,7 +58,7 @@ export function openCatalog(connection: Connection): { catalog: Catalog; waiting
   };
 }
 
-/** Coba lagi bagian yang gagal, karena autocomplete diminta langsung oleh pengguna. */
+/** Coba lagi bagian yang gagal, karena diminta langsung oleh pengguna. */
 export function retryFailed(connectionId: string) {
   for (const [key, entry] of cache.get(connectionId) ?? []) {
     if (entry.failedAt) cache.get(connectionId)!.delete(key);
