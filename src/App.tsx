@@ -1,11 +1,13 @@
 import { useEffect } from "react";
 import { Database, PlugsConnected, Rows, SidebarSimple, TerminalWindow, WarningCircle } from "@phosphor-icons/react";
-import { cancelRun, flushSaves, newConsole, openDialog } from "./actions";
+import { cancelRun, flushSaves, newConsole, openDialog, requestCloseTab } from "./actions";
 import { CloseTabDialog } from "./components/CloseTabDialog";
+import { ConfirmRunDialog } from "./components/ConfirmRunDialog";
 import { ConnectionDialog } from "./components/ConnectionDialog";
 import { ConsoleView } from "./components/ConsoleView";
 import { Explorer } from "./components/Explorer";
 import { IconButton } from "./components/IconButton";
+import { QuitDialog } from "./components/QuitDialog";
 import { Splitter } from "./components/Splitter";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
@@ -26,6 +28,10 @@ export function App() {
       if (event.key === "t") {
         event.preventDefault();
         newConsole();
+      } else if (event.key === "w") {
+        event.preventDefault();
+        const active = useApp.getState().activeTab;
+        if (active) requestCloseTab(active);
       } else if (event.key === ".") {
         event.preventDefault();
         const active = useApp.getState().activeTab;
@@ -78,6 +84,8 @@ export function App() {
       <StatusBar />
       {dialog?.kind === "connection" && <ConnectionDialog key={dialog.id ?? "baru"} id={dialog.id} />}
       {dialog?.kind === "closeTab" && <CloseTabDialog id={dialog.id} />}
+      {dialog?.kind === "confirmRun" && <ConfirmRunDialog {...dialog} />}
+      {dialog?.kind === "quit" && <QuitDialog />}
     </div>
   );
 }

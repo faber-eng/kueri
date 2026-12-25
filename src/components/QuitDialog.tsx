@@ -1,0 +1,37 @@
+import { SignOut, Warning } from "@phosphor-icons/react";
+import { flushSaves, openDialog } from "../actions";
+import { quit } from "../lib/api";
+import { useApp } from "../store";
+import { Modal } from "./Modal";
+
+export function QuitDialog() {
+  const tabs = useApp((state) => state.tabs);
+  const names = tabs.filter((tab) => tab.transaction !== "none").map((tab) => tab.name);
+  return (
+    <Modal icon={Warning} title="Masih ada transaksi terbuka">
+      <div className="content">
+        <p>
+          Perubahan yang belum di-commit{names.length > 0 && ` di ${names.join(", ")}`} akan di-rollback kalau Kueri ditutup
+          sekarang.
+        </p>
+      </div>
+      <div className="actions">
+        <span className="gap" />
+        <button type="button" className="bordered" autoFocus onClick={() => openDialog(null)}>
+          Batal
+        </button>
+        <button
+          type="button"
+          className="bordered"
+          onClick={() => {
+            flushSaves();
+            void quit();
+          }}
+        >
+          <SignOut aria-hidden />
+          Rollback dan keluar
+        </button>
+      </div>
+    </Modal>
+  );
+}

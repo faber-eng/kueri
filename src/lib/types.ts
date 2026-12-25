@@ -24,7 +24,12 @@ export interface Console {
   name: string;
   content: string;
   position: number;
+  /** Mode transaksi manual: perubahan baru permanen setelah commit. */
+  manual: boolean;
 }
+
+/** failed: ada statement yang gagal, jadi hanya bisa di-rollback. Hanya terjadi di PostgreSQL. */
+export type TransactionState = "none" | "open" | "failed";
 
 export interface Relation {
   name: string;

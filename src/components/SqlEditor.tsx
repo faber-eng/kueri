@@ -1,5 +1,5 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { MySQL, PostgreSQL, SQLDialect, sql } from "@codemirror/lang-sql";
+import { sql } from "@codemirror/lang-sql";
 import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { Compartment, EditorState, Facet, Prec, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
 import {
@@ -14,30 +14,11 @@ import {
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
-import { cursors, editTab, runStatement } from "../actions";
+import { cursors, editTab, runAtCursor } from "../actions";
+import { dialects } from "../lib/dialects";
 import { statementAt } from "../lib/sql";
 import type { Engine } from "../lib/types";
 import { useApp, type Run, type Tab } from "../store";
-
-// Daftar keyword bawaan memuat ratusan kata yang jarang dipakai, termasuk yang umum sebagai nama kolom
-// seperti id dan name. Cukup yang memang membentuk struktur query.
-const KEYWORDS = `add all alter analyze and any as asc begin between by cascade case cast check column commit
-    concurrently conflict constraint create cross current_date current_timestamp database default delete
-    desc distinct do drop else end except exists explain extension false fetch filter first for foreign
-    from full function grant group having if ilike in index inner insert intersect interval into is join
-    key last lateral left like limit materialized natural not nothing null nulls offset on only or order
-    outer over partition primary references release rename replace returning revoke right rollback row
-    rows savepoint schema select sequence set show similar some start table temp temporary then to
-    transaction trigger true truncate type union unique update using vacuum values view when where
-    window with`;
-const dialects: Record<Engine, SQLDialect> = {
-  postgres: SQLDialect.define({ ...PostgreSQL.spec, keywords: KEYWORDS }),
-  mysql: SQLDialect.define({
-    ...MySQL.spec,
-    backslashEscapes: true, // Tidak ada di spec bawaannya, padahal 'it\\'s' sah di MySQL.
-    keywords: `${KEYWORDS} auto_increment call delimiter describe duplicate engine ignore procedure rlike use xor`,
-  }),
-};
 
 /** Jenis database milik tab. Bisa berubah kalau tab dipindah ke koneksi lain. */
 const engineOf = Facet.define<Engine, Engine>({ combine: (values) => values[0] ?? "postgres" });
@@ -154,7 +135,7 @@ export function SqlEditor({ tab, engine }: { tab: Tab; engine: Engine }) {
 
   useEffect(() => {
     const run = () => {
-      void runStatement(id);
+      runAtCursor(id);
       return true;
     };
     const create = () =>

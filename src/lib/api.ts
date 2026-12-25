@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type {
   AppError,
   Connection,
@@ -7,6 +8,7 @@ import type {
   QuerySummary,
   Relation,
   TableDetails,
+  TransactionState,
 } from "./types";
 
 export const listConnections = () => invoke<Connection[]>("list_connections");
@@ -30,6 +32,7 @@ export async function runQuery(
   sessionId: string,
   sql: string,
   limit: number,
+  manual: boolean,
   onEvent: (event: QueryEvent) => void,
 ): Promise<QuerySummary> {
   // Channel dan jawaban command lewat jalur berbeda, jadi ringkasan bisa tiba sebelum baris terakhir.
@@ -44,7 +47,13 @@ export async function runQuery(
     else rows += event.rows.length;
     check();
   };
-  const summary = await invoke<QuerySummary>("run_query", { sessionId, sql, limit, onEvent: channel });
+  const summary = await invoke<QuerySummary>("run_query", {
+    sessionId,
+    sql,
+    limit,
+    manual,
+    onEvent: channel,
+  });
   await new Promise<void>((resolve) => {
     check = () => {
       if (columns === summary.columnCount && rows === summary.rowCount) resolve();
@@ -53,6 +62,14 @@ export async function runQuery(
   });
   return summary;
 }
+export const transactionState = (sessionId: string) =>
+  invoke<TransactionState>("transaction_state", { sessionId });
+export const endTransaction = (sessionId: string, commit: boolean) =>
+  invoke<void>("end_transaction", { sessionId, commit });
+/** Keluar dari app tanpa bertanya lagi. */
+export const quit = () => invoke<void>("quit");
+/** Dipanggil saat app mau ditutup padahal masih ada transaksi terbuka. */
+export const onCloseBlocked = (handler: () => void) => listen("close-blocked", handler);
 export const cancelQuery = (sessionId: string) => invoke<void>("cancel_query", { sessionId });
 
 export const listConsoles = () => invoke<Console[]>("list_consoles");

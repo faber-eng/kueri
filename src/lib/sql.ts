@@ -116,3 +116,60 @@ export function statementAt(text: string, cursor: number, engine: Engine): State
   const statements = splitStatements(text, engine);
   return statements.find((statement) => cursor <= statement.to) ?? statements.at(-1) ?? null;
 }
+
+export type UnsafeVerb = "UPDATE" | "DELETE";
+const VERBS = new Set(["select", "insert", "update", "delete", "merge", "values", "table", "replace"]);
+
+/** UPDATE atau DELETE tanpa WHERE, termasuk yang ada di dalam CTE. null kalau tidak ada. */
+export function missingWhere(sql: string, engine: Engine): UnsafeVerb | null {
+  // Satu frame untuk tiap tingkat kurung, karena WHERE di subquery tidak melindungi query luarnya.
+  interface Frame {
+    /** Belum bertemu kata kerja utamanya, misalnya masih di bagian WITH. */
+    seeking: boolean;
+    prefix: boolean;
+    verb: UnsafeVerb | null;
+    where: boolean;
+  }
+  const open = (): Frame => ({ seeking: true, prefix: false, verb: null, where: false });
+  const frames = [open()];
+  let found: UnsafeVerb | null = null;
+  let explain = false;
+  let analyze = false;
+  const close = (frame: Frame) => {
+    if (frame.verb && !frame.where) found ??= frame.verb;
+  };
+
+  let i = 0;
+  while (i < sql.length) {
+    const token = skipToken(sql, i, engine);
+    if (token) {
+      i = token.end;
+      continue;
+    }
+    if (sql[i] === "(") frames.push(open());
+    else if (sql[i] === ")" && frames.length > 1) close(frames.pop()!);
+    const word = /^[A-Za-z_][\w$]*/.exec(sql.slice(i, i + 64))?.[0].toLowerCase();
+    if (!word) {
+      i++;
+      continue;
+    }
+    const frame = frames[frames.length - 1];
+    if (word === "where") frame.where = true;
+    if (word === "analyze") analyze = true;
+    if (frame.seeking) {
+      if (VERBS.has(word)) {
+        frame.seeking = false;
+        if (word === "update" || word === "delete") frame.verb = word === "update" ? "UPDATE" : "DELETE";
+      } else if (word === "with" || word === "explain") {
+        frame.prefix = true;
+        explain ||= word === "explain";
+      } else if (!frame.prefix) {
+        frame.seeking = false;
+      }
+    }
+    i += word.length;
+  }
+  frames.forEach(close);
+  // EXPLAIN biasa hanya menampilkan rencana, tapi EXPLAIN ANALYZE benar-benar menjalankannya.
+  return explain && !analyze ? null : found;
+}

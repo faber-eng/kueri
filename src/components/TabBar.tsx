@@ -9,6 +9,7 @@ export function TabBar() {
   const activeTab = useApp((state) => state.activeTab);
   const ids = useApp(useShallow((state) => state.tabs.map((tab) => tab.id)));
   const names = useApp(useShallow((state) => state.tabs.map((tab) => tab.name)));
+  const open = useApp(useShallow((state) => state.tabs.map((tab) => tab.transaction !== "none")));
   const hasConnections = useApp((state) => state.connections.length > 0);
   const active = useRef<HTMLDivElement>(null);
 
@@ -23,8 +24,9 @@ export function TabBar() {
           <button type="button" aria-current={id === activeTab} onClick={() => activateTab(id)}>
             <TerminalWindow aria-hidden />
             {names[index]}
+            {open[index] && <span className="uncommitted" role="img" aria-label="Belum di-commit" title="Belum di-commit" />}
           </button>
-          <IconButton icon={X} label={`Tutup ${names[index]}`} onClick={() => requestCloseTab(id)} />
+          <IconButton icon={X} label={`Tutup ${names[index]}${id === activeTab ? " (Cmd+W)" : ""}`} onClick={() => requestCloseTab(id)} />
         </div>
       ))}
       {hasConnections && <IconButton icon={Plus} label="Console baru (Cmd+T)" onClick={() => newConsole()} />}

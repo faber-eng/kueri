@@ -1,10 +1,11 @@
-use super::sql::is_plain_read;
+use super::sql::{is_plain_read, transaction_change};
 use super::{BATCH, busy, read_ca};
 use crate::error::{AppError, ErrorKind};
 use crate::model::*;
-use mysql_async::consts::{ColumnFlags, ColumnType};
+use mysql_async::consts::{ColumnFlags, ColumnType, StatusFlags};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Column, Conn, DriverError, Error, Opts, OptsBuilder, SslOpts, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use tokio::sync::Mutex;
 
@@ -17,6 +18,7 @@ pub struct MysqlSession {
     /// Nomor koneksi di server, dipakai untuk KILL QUERY.
     id: u32,
     opts: Opts,
+    in_transaction: AtomicBool,
 }
 
 impl MysqlSession {
@@ -58,6 +60,7 @@ impl MysqlSession {
             id: conn.id(),
             conn: Mutex::new(conn),
             opts,
+            in_transaction: AtomicBool::new(false),
         })
     }
 
@@ -213,9 +216,85 @@ impl MysqlSession {
         &self,
         sql: &str,
         limit: usize,
-        mut emit: impl FnMut(QueryEvent) + Send,
+        manual: bool,
+        emit: impl FnMut(QueryEvent) + Send,
     ) -> Result<QuerySummary, AppError> {
         let mut conn = self.conn.try_lock().map_err(|_| busy())?;
+        let was_open = self.transaction() == TransactionState::Open;
+        let change = transaction_change(sql);
+        let opened_here = manual && !was_open && change.is_none();
+        if opened_here {
+            conn.query_drop("START TRANSACTION")
+                .await
+                .map_err(|error| AppError::from_mysql(error, sql))?;
+        }
+
+        let mut result = self.execute(&mut conn, sql, limit, emit).await;
+        if result.is_err() && opened_here {
+            let _ = conn.query_drop("ROLLBACK").await;
+        }
+        let is_open = self.read_transaction(&mut conn).await;
+
+        // Transaksi yang tertutup tanpa diminta harus diberitahukan.
+        if (was_open || opened_here) && !is_open && change.is_none() {
+            match &mut result {
+                Ok(summary) => summary.notices.push(
+                    "WARNING: Statement ini langsung permanen, dan perubahan sebelumnya di transaksi ini \
+                     otomatis ikut di-commit. Begitulah perilaku MySQL untuk DDL."
+                        .into(),
+                ),
+                // Statement pertama yang gagal: transaksinya memang baru kita tutup sendiri.
+                Err(_) if opened_here => {}
+                Err(error) if error.code.as_deref() == Some("1213") => {
+                    error.detail = Some("Server sudah me-rollback seluruh transaksi.".into());
+                }
+                Err(error) if error.kind != ErrorKind::Connection => {
+                    error.detail = Some("Transaksi sudah ditutup oleh server.".into());
+                }
+                Err(_) => {}
+            }
+        }
+        result
+    }
+
+    pub fn transaction(&self) -> TransactionState {
+        if self.in_transaction.load(Ordering::Relaxed) {
+            TransactionState::Open
+        } else {
+            TransactionState::None
+        }
+    }
+
+    /// Server menyertakan status transaksi di setiap jawaban yang berhasil. Setelah error,
+    /// statusnya ditanyakan lewat ping.
+    async fn read_transaction(&self, conn: &mut Conn) -> bool {
+        if conn.last_ok_packet().is_none() {
+            let _ = conn.ping().await;
+        }
+        let open = conn.last_ok_packet().is_some_and(|packet| {
+            packet
+                .status_flags()
+                .contains(StatusFlags::SERVER_STATUS_IN_TRANS)
+        });
+        self.in_transaction.store(open, Ordering::Relaxed);
+        open
+    }
+
+    pub async fn end_transaction(&self, commit: bool) -> Result<(), AppError> {
+        let mut conn = self.conn.try_lock().map_err(|_| busy())?;
+        let sql = if commit { "COMMIT" } else { "ROLLBACK" };
+        let result = conn.query_drop(sql).await;
+        self.read_transaction(&mut conn).await;
+        result.map_err(|error| AppError::from_mysql(error, sql))
+    }
+
+    async fn execute(
+        &self,
+        conn: &mut Conn,
+        sql: &str,
+        limit: usize,
+        mut emit: impl FnMut(QueryEvent) + Send,
+    ) -> Result<QuerySummary, AppError> {
         let fail = |error| AppError::from_mysql(error, sql);
         let started = Instant::now();
 

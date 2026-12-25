@@ -52,7 +52,7 @@ async fn run(
 ) -> (Vec<ResultColumn>, Vec<Row>, QuerySummary) {
     let (mut columns, mut rows) = (Vec::new(), Vec::new());
     let summary = session
-        .run(sql, limit, |event| match event {
+        .run(sql, limit, false, |event| match event {
             QueryEvent::Columns { columns: c } => columns = c,
             QueryEvent::Rows { rows: r } => rows.extend(r),
         })
@@ -70,7 +70,7 @@ async fn value(session: &Session, sql: &str) -> Option<String> {
 }
 
 async fn error(session: &Session, sql: &str) -> AppError {
-    session.run(sql, 500, |_| {}).await.unwrap_err()
+    session.run(sql, 500, false, |_| {}).await.unwrap_err()
 }
 
 /// 1.000.000 baris tanpa perlu membuat tabel.
@@ -183,6 +183,7 @@ async fn cancel_menghentikan_query() {
                     "SELECT count(*), sum(sha2(x.n, 512)) FROM ({MILLION}) x JOIN ({MILLION}) y"
                 ),
                 500,
+                false,
                 |_| {},
             )
             .await
@@ -387,11 +388,18 @@ async fn gagal_menyambung_dijelaskan() {
         refused.message.to_lowercase().contains("refused"),
         "{refused:?}"
     );
-    let user = failure(|c| c.user = "tidak_ada".into()).await;
-    assert_eq!(
-        (user.kind, user.code.as_deref()),
-        (ErrorKind::Connection, Some("1045"))
-    );
+    // Metode login untuk user yang tidak ada dipilih server, dan bisa berbeda di tiap instalasi.
+    // Beberapa nama dicoba supaya kedua jalurnya ikut teruji.
+    for name in ["tidak_ada", "a", "b", "c", "d", "e"] {
+        let mut target = connection();
+        target.user = name.into();
+        let user = connect(&target).await.err().expect("seharusnya gagal");
+        assert_eq!(user.kind, ErrorKind::Connection);
+        assert!(
+            user.code.as_deref() == Some("1045") || user.message.contains("Cek user"),
+            "{user:?}"
+        );
+    }
     let database = failure(|c| c.database = "tidak_ada".into()).await;
     assert_eq!(
         (database.kind, database.code.as_deref()),
@@ -448,4 +456,125 @@ async fn sertifikat_diperiksa_sesuai_mode_ssl() {
     connect(&with(SslMode::VerifyCa, Some(&ca), "127.0.0.1"))
         .await
         .unwrap();
+}
+
+/// Jalankan dalam mode manual, seperti console yang transaksinya diatur ke Manual.
+async fn manual(session: &Session, sql: &str) -> Result<(Vec<Row>, QuerySummary), AppError> {
+    let mut rows = Vec::new();
+    let summary = session
+        .run(sql, 500, true, |event| {
+            if let QueryEvent::Rows { rows: r } = event {
+                rows.extend(r);
+            }
+        })
+        .await?;
+    Ok((rows, summary))
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn mode_manual_menunggu_commit() {
+    use TransactionState::{None as Closed, Open};
+    let session = session_with_database("kueri_tes_manual").await;
+    let other = session_with_other_view("kueri_tes_manual").await;
+    exec(&session, "CREATE TABLE t (id int PRIMARY KEY)").await;
+    assert_eq!(session.transaction(), Closed);
+
+    manual(&session, "INSERT INTO t VALUES (1)").await.unwrap();
+    assert_eq!(session.transaction(), Open);
+    assert_eq!(
+        value(&other, "SELECT count(*) FROM t").await.as_deref(),
+        Some("0")
+    );
+    // Statement yang gagal tidak merusak transaksi di MySQL.
+    assert!(manual(&session, "INSERT INTO t VALUES (1)").await.is_err());
+    assert_eq!(session.transaction(), Open);
+    // Begitu juga hasil besar yang dipotong.
+    assert!(manual(&session, MILLION).await.unwrap().1.truncated);
+    assert_eq!(session.transaction(), Open);
+    session.end_transaction(true).await.unwrap();
+    assert_eq!(session.transaction(), Closed);
+    assert_eq!(
+        value(&other, "SELECT count(*) FROM t").await.as_deref(),
+        Some("1")
+    );
+
+    manual(&session, "DELETE FROM t").await.unwrap();
+    session.end_transaction(false).await.unwrap();
+    assert_eq!(
+        value(&other, "SELECT count(*) FROM t").await.as_deref(),
+        Some("1")
+    );
+
+    // Statement pertama yang gagal tidak meninggalkan transaksi kosong.
+    assert!(manual(&session, "SELECT * FROM tidak_ada").await.is_err());
+    assert_eq!(session.transaction(), Closed);
+
+    // DDL meng-commit perubahan sebelumnya. Itu harus diberitahukan.
+    manual(&session, "INSERT INTO t VALUES (2)").await.unwrap();
+    let summary = manual(&session, "CREATE TABLE u (id int)").await.unwrap().1;
+    assert!(
+        summary.notices[0].contains("langsung permanen"),
+        "{summary:?}"
+    );
+    assert_eq!(session.transaction(), Closed);
+    assert_eq!(
+        value(&other, "SELECT count(*) FROM t").await.as_deref(),
+        Some("2")
+    );
+
+    // Juga kalau DDL itu statement pertamanya, jadi belum ada transaksi yang terlihat di UI.
+    let summary = manual(&session, "DROP TABLE u").await.unwrap().1;
+    assert!(
+        summary.notices[0].contains("langsung permanen"),
+        "{summary:?}"
+    );
+
+    // Transaksi yang dibuka sendiri di mode Auto juga terlacak, termasuk lewat autocommit.
+    exec(&session, "BEGIN").await;
+    assert_eq!(session.transaction(), Open);
+    exec(&session, "ROLLBACK").await;
+    exec(&session, "SET autocommit = 0").await;
+    exec(&session, "SELECT * FROM t").await;
+    assert_eq!(session.transaction(), Open);
+    session.end_transaction(false).await.unwrap();
+    exec(&other, "DROP DATABASE kueri_tes_manual").await;
+}
+
+async fn session_with_other_view(database: &str) -> Session {
+    connect(&Connection {
+        database: database.into(),
+        ..connection()
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn deadlock_dilaporkan_sebagai_rollback() {
+    let a = session_with_database("kueri_tes_deadlock").await;
+    exec(&a, "CREATE TABLE t (id int PRIMARY KEY, n int)").await;
+    exec(&a, "INSERT INTO t VALUES (1, 0), (2, 0)").await;
+    let b = Arc::new(session_with_other_view("kueri_tes_deadlock").await);
+    manual(&a, "UPDATE t SET n = 1 WHERE id = 1").await.unwrap();
+    manual(&b, "UPDATE t SET n = 2 WHERE id = 2").await.unwrap();
+    let waiting = b.clone();
+    let blocked =
+        tokio::spawn(async move { manual(&waiting, "UPDATE t SET n = 2 WHERE id = 1").await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let first = manual(&a, "UPDATE t SET n = 1 WHERE id = 2").await;
+    let second = blocked.await.unwrap();
+    // Server memilih salah satu sebagai korban.
+    let (victim, error) = match (first, second) {
+        (Err(error), _) => (&a, error),
+        (_, Err(error)) => (&*b, error),
+        _ => panic!("seharusnya deadlock"),
+    };
+    assert_eq!(error.code.as_deref(), Some("1213"));
+    assert!(error.detail.unwrap().contains("me-rollback"));
+    assert_eq!(victim.transaction(), TransactionState::None);
+    let _ = a.end_transaction(false).await;
+    let _ = b.end_transaction(false).await;
+    exec(&a, "DROP DATABASE kueri_tes_deadlock").await;
 }

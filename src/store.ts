@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import type { AppError, Connection, Console, QuerySummary, ResultColumn, Row } from "./lib/types";
-import type { Statement } from "./lib/sql";
+import type { AppError, Connection, Console, QuerySummary, ResultColumn, Row, TransactionState } from "./lib/types";
+import type { Statement, UnsafeVerb } from "./lib/sql";
 
 export interface Run {
   /** Berubah di setiap eksekusi, dipakai untuk mengabaikan jawaban dari eksekusi lama. */
@@ -27,6 +27,7 @@ export interface LogEntry {
 export interface Tab extends Console {
   sessionId: string | null;
   run: Run | null;
+  transaction: TransactionState;
   pane: "hasil" | "output";
   log: LogEntry[];
 }
@@ -37,7 +38,12 @@ export type TreeNode =
   | { status: "ready"; data: unknown }
   | { status: "error"; error: AppError };
 
-export type Dialog = { kind: "connection"; id: string | null } | { kind: "closeTab"; id: string } | null;
+export type Dialog =
+  | { kind: "connection"; id: string | null }
+  | { kind: "closeTab"; id: string }
+  | { kind: "confirmRun"; tabId: string; statement: Statement; verb: UnsafeVerb }
+  | { kind: "quit" }
+  | null;
 
 export interface Layout {
   tree: boolean;

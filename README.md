@@ -25,6 +25,7 @@ Saat development, macOS bisa meminta izin Keychain lagi setelah kode Rust beruba
 | `Cmd+Enter` | Jalankan statement di posisi kursor |
 | `Cmd+.` | Batalkan query |
 | `Cmd+T` | Console baru |
+| `Cmd+W` | Tutup console |
 | `Cmd+C` di grid | Salin sel atau baris terpilih |
 | `Esc` lalu `Tab` | Keluar dari editor lewat keyboard |
 
@@ -43,11 +44,12 @@ src/
   store.ts         state aplikasi
   actions.ts       semua aksi yang mengubah state
   lib/             panggilan ke backend, pemecah statement, format
+  lib/dialects.ts  keyword SQL untuk editor
   lib/engines.ts   perbedaan antar database yang perlu diketahui UI
   components/      tampilan
 ```
 
-Alur satu query: `SqlEditor` → `runStatement` di `actions.ts` → `run_query` di `commands.rs` → `PostgresSession::run` atau `MysqlSession::run`. Baris hasilnya dikirim balik bertahap lewat Channel.
+Alur satu query: `SqlEditor` → `runAtCursor` lalu `runStatement` di `actions.ts` → `run_query` di `commands.rs` → `PostgresSession::run` atau `MysqlSession::run`. Baris hasilnya dikirim balik bertahap lewat Channel.
 
 ## Tes
 

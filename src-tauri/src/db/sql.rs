@@ -26,7 +26,17 @@ fn words(sql: &str) -> impl Iterator<Item = String> + '_ {
 /// Statement yang hanya membaca, jadi aman dihentikan di tengah atau dijalankan ulang.
 /// Kalau ragu, jawabannya false.
 pub fn is_plain_read(sql: &str) -> bool {
-    let mut words = words(sql);
+    // SELECT ... FOR UPDATE mengunci baris. Kalau dihentikan di tengah, hanya sebagian yang terkunci.
+    let all: Vec<String> = words(sql).collect();
+    let locks = all.windows(2).any(|pair| {
+        let next = pair[1].as_str();
+        (pair[0] == "for" && matches!(next, "update" | "share" | "no" | "key"))
+            || (pair[0] == "lock" && next == "in")
+    });
+    if locks {
+        return false;
+    }
+    let mut words = all.into_iter();
     match words.next().as_deref() {
         Some("select" | "table" | "values" | "show") => true,
         // CTE bisa berisi INSERT, UPDATE, atau DELETE.
@@ -37,6 +47,11 @@ pub fn is_plain_read(sql: &str) -> bool {
     }
 }
 
+/// Statement yang bisa dibaca lewat cursor PostgreSQL.
+pub fn can_use_cursor(sql: &str) -> bool {
+    is_plain_read(sql) && words(sql).next().is_some_and(|word| word != "show")
+}
+
 /// Efek statement terhadap transaksi: Some(true) membuka, Some(false) menutup, None tidak mengubah.
 pub fn transaction_change(sql: &str) -> Option<bool> {
     let words: Vec<String> = words(sql).take(8).collect();
@@ -44,6 +59,8 @@ pub fn transaction_change(sql: &str) -> Option<bool> {
     match words.first().map(String::as_str) {
         Some("begin") => Some(true),
         Some("start") if has("transaction") => Some(true),
+        // Tahap pertama two-phase commit: transaksinya lepas dari session ini.
+        Some("prepare") if has("transaction") => Some(false),
         // ROLLBACK TO SAVEPOINT dan COMMIT AND CHAIN tetap berada di dalam transaksi.
         Some("commit" | "end" | "rollback" | "abort")
             if has("to") || (has("chain") && !has("no")) =>
@@ -71,6 +88,9 @@ mod tests {
         assert!(!is_plain_read("EXPLAIN ANALYZE DELETE FROM t"));
         assert!(is_plain_read("# catatan\nSELECT 1"));
         assert!(!is_plain_read("/*! DELETE FROM t */"));
+        assert!(!is_plain_read("SELECT * FROM t FOR UPDATE"));
+        assert!(!is_plain_read("SELECT * FROM t LOCK IN SHARE MODE"));
+        assert!(is_plain_read("SELECT substring(a FOR 3) FROM t"));
         assert!(!is_plain_read(""));
     }
 

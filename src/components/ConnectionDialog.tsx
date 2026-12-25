@@ -69,7 +69,7 @@ function explain(error: AppError, draft: Draft): string {
   if (/refused/i.test(error.message)) {
     return `Koneksi ditolak di ${draft.host}:${draft.port}. Cek apakah server berjalan dan port-nya benar.`;
   }
-  return error.message;
+  return [error.message, error.detail].filter(Boolean).join(" ");
 }
 
 export function ConnectionDialog({ id }: { id: string | null }) {

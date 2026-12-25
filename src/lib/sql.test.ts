@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { qualifiedName } from "./engines";
-import { splitStatements, statementAt } from "./sql";
+import { missingWhere, splitStatements, statementAt } from "./sql";
 import type { Connection, Engine } from "./types";
 
 const texts = (sql: string, engine: Engine = "postgres") => splitStatements(sql, engine).map((statement) => statement.sql);
@@ -67,6 +67,35 @@ describe("statementAt", () => {
   it("menyimpan posisi asli supaya letak error bisa dihitung", () => {
     const found = statementAt(sql, 15, "postgres")!;
     expect(sql.slice(found.from, found.to)).toBe("SELECT 2;");
+  });
+});
+
+describe("missingWhere", () => {
+  const check = (sql: string, engine: Engine = "postgres") => missingWhere(sql, engine);
+
+  it("menemukan UPDATE dan DELETE tanpa WHERE", () => {
+    expect(check("DELETE FROM orders")).toBe("DELETE");
+    expect(check("-- where\nupdate t set a = 'where'")).toBe("UPDATE");
+    expect(check("UPDATE t SET a = (SELECT b FROM u WHERE u.id = 1)")).toBe("UPDATE");
+    expect(check("WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x WHERE a = 1")).toBe("DELETE");
+    expect(check("WITH x AS (SELECT 1 WHERE true) DELETE FROM t USING x")).toBe("DELETE");
+    expect(check("EXPLAIN (ANALYZE) DELETE FROM t")).toBe("DELETE");
+    expect(check("DELETE FROM t # where", "mysql")).toBe("DELETE");
+  });
+
+  it("membiarkan yang aman", () => {
+    for (const sql of [
+      "DELETE FROM t WHERE id = 1",
+      "UPDATE t SET a = 1 FROM (SELECT 1) x WHERE t.id = 1",
+      "SELECT * FROM t FOR UPDATE",
+      "INSERT INTO t VALUES (1) ON CONFLICT (id) DO UPDATE SET a = 1",
+      "CREATE TABLE a (b int REFERENCES c ON DELETE CASCADE)",
+      "SELECT 'DELETE FROM t'",
+      "EXPLAIN DELETE FROM t",
+      "GRANT UPDATE ON t TO u",
+    ]) {
+      expect(check(sql), sql).toBeNull();
+    }
   });
 });
 

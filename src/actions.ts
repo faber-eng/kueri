@@ -1,6 +1,6 @@
 import * as api from "./lib/api";
 import { ENGINES, qualifiedName } from "./lib/engines";
-import { statementAt, type Statement } from "./lib/sql";
+import { missingWhere, statementAt, type Statement } from "./lib/sql";
 import { formatDuration, formatNumber } from "./lib/format";
 import type { AppError, Connection, QuerySummary } from "./lib/types";
 import { useApp, type Dialog, type Run, type Tab } from "./store";
@@ -24,7 +24,8 @@ export const openDialog = (dialog: Dialog) => set({ dialog });
 export async function start() {
   try {
     const [connections, consoles] = await Promise.all([api.listConnections(), api.listConsoles()]);
-    const tabs = consoles.map((console): Tab => ({ ...console, sessionId: null, run: null, pane: "hasil", log: [] }));
+    const tabs = consoles.map((console): Tab => ({ ...console, sessionId: null, run: null, transaction: "none", pane: "hasil", log: [] }));
+    void api.onCloseBlocked(() => openDialog({ kind: "quit" })).catch(() => {});
     set({ status: "ready", connections, tabs, activeTab: tabs[0]?.id ?? null });
   } catch (error) {
     set({ status: "error", startError: api.toAppError(error).message });
@@ -35,7 +36,14 @@ export async function start() {
 
 const findConnection = (id: string) => get().connections.find((connection) => connection.id === id);
 
+/** Mengubah atau menghapus koneksi menutup session-nya, dan itu akan me-rollback transaksi yang terbuka. */
+function requireNoTransaction(connectionId: string) {
+  const tab = get().tabs.find((item) => item.connectionId === connectionId && item.transaction !== "none");
+  if (tab) throw new Error(`Masih ada transaksi terbuka di ${tab.name}. Commit atau rollback dulu.`);
+}
+
 export async function saveConnection(connection: Connection, password: string | null) {
+  requireNoTransaction(connection.id);
   const saved = await api.saveConnection(connection, password);
   // Session lama masih memakai pengaturan lama, jadi tutup supaya tersambung ulang.
   dropConnectionSessions(saved.id);
@@ -54,6 +62,7 @@ export async function saveConnection(connection: Connection, password: string | 
 }
 
 export async function deleteConnection(id: string) {
+  requireNoTransaction(id);
   await api.deleteConnection(id);
   dropConnectionSessions(id);
   for (const tab of get().tabs) if (tab.connectionId === id) forgetTab(tab.id);
@@ -187,8 +196,8 @@ function saveTab(id: string) {
   saveTimers.delete(id);
   const tab = findTab(id);
   if (!tab) return;
-  const { connectionId, name, content, position } = tab;
-  api.saveConsole({ id, connectionId, name, content, position }).catch(notifyError);
+  const { connectionId, name, content, position, manual } = tab;
+  api.saveConsole({ id, connectionId, name, content, position, manual }).catch(notifyError);
 }
 
 /** Simpan semua perubahan yang masih menunggu, misalnya saat window kehilangan fokus. */
@@ -208,8 +217,10 @@ export function newConsole(connectionId = currentConnectionId(), content = ""): 
     name: `console_${number}.sql`,
     content,
     position: Math.max(-1, ...tabs.map((item) => item.position)) + 1,
+    manual: false,
     sessionId: null,
     run: null,
+    transaction: "none",
     pane: "hasil",
     log: [],
   };
@@ -233,10 +244,16 @@ export function setTabConnection(id: string, connectionId: string) {
   saveTab(id);
 }
 
+export function setManual(id: string, manual: boolean) {
+  updateTab(id, { manual });
+  saveTab(id);
+}
+
 export const setPane = (id: string, pane: Tab["pane"]) => updateTab(id, { pane });
 
 export function requestCloseTab(id: string) {
-  if (findTab(id)?.content.trim()) openDialog({ kind: "closeTab", id });
+  const tab = findTab(id);
+  if (tab && (tab.content.trim() || tab.transaction !== "none")) openDialog({ kind: "closeTab", id });
   else closeTab(id);
 }
 
@@ -264,7 +281,7 @@ function dropSession(tabId: string) {
   if (!tab) return;
   if (tab.sessionId) api.closeSession(tab.sessionId).catch(() => {});
   const run = tab.run?.status === "running" ? { ...tab.run, id: -1, status: "cancelled" as const } : tab.run;
-  updateTab(tabId, { sessionId: null, run });
+  updateTab(tabId, { sessionId: null, run, transaction: "none" });
 }
 
 /* ---------- eksekusi ---------- */
@@ -286,13 +303,21 @@ export function describe(summary: QuerySummary): string {
   return summary.affected ? `Selesai, ${formatNumber(summary.affected)} baris, ${time}` : `Selesai, ${time}`;
 }
 
-export async function runStatement(tabId: string, statement?: Statement, limit = ROW_LIMIT) {
+/** Jalankan statement di posisi kursor. UPDATE dan DELETE tanpa WHERE harus dikonfirmasi dulu. */
+export function runAtCursor(tabId: string) {
+  const tab = findTab(tabId);
+  const connection = tab && findConnection(tab.connectionId);
+  if (!connection || tab.run?.status === "running") return;
+  const statement = statementAt(tab.content, cursors.get(tabId) ?? 0, connection.engine);
+  if (!statement) return notify("Tulis query dulu di console.");
+  const verb = missingWhere(statement.sql, connection.engine);
+  if (verb) openDialog({ kind: "confirmRun", tabId, statement, verb });
+  else void runStatement(tabId, statement);
+}
+
+export async function runStatement(tabId: string, target: Statement, limit = ROW_LIMIT) {
   const tab = findTab(tabId);
   if (!tab || tab.run?.status === "running") return;
-  const connection = findConnection(tab.connectionId);
-  if (!connection) return;
-  const target = statement ?? statementAt(tab.content, cursors.get(tabId) ?? 0, connection.engine);
-  if (!target) return notify("Tulis query dulu di console.");
 
   const id = nextRunId++;
   const run: Run = {
@@ -305,7 +330,8 @@ export async function runStatement(tabId: string, statement?: Statement, limit =
     rowCount: 0,
     summary: null,
     error: null,
-    stale: statement ? (tab.run?.stale ?? false) : false,
+    // Menjalankan ulang statement lama: teksnya mungkin sudah diedit sejak itu.
+    stale: tab.run?.statement === target && tab.run.stale,
   };
   updateTab(tabId, { run, pane: "hasil" });
   if (!get().layout.results) set((state) => ({ layout: { ...state.layout, results: true } }));
@@ -317,19 +343,20 @@ export async function runStatement(tabId: string, statement?: Statement, limit =
     if (current?.id === id) updateTab(tabId, { run: { ...current, ...change } });
   };
 
+  let sessionId = tab.sessionId;
   try {
-    let sessionId = tab.sessionId;
     if (!sessionId) {
       sessionId = await api.openSession(tab.connectionId);
       if (!isCurrent()) return void api.closeSession(sessionId).catch(() => {});
       updateTab(tabId, { sessionId });
       if (findTab(tabId)?.run?.status !== "running") return; // Dibatalkan saat masih menyambung.
     }
-    const summary = await api.runQuery(sessionId, target.sql, limit, (event) => {
+    const summary = await api.runQuery(sessionId, target.sql, limit, tab.manual, (event) => {
       if (event.type === "columns") return update({ columns: event.columns });
       for (const row of event.rows) run.rows.push(row);
       update({ rowCount: run.rows.length });
     });
+    await refreshTransaction(tabId, sessionId);
     if (!isCurrent()) return;
     update({ status: "done", summary });
     for (const notice of summary.notices) log(tabId, true, notice);
@@ -337,10 +364,40 @@ export async function runStatement(tabId: string, statement?: Statement, limit =
   } catch (reason) {
     if (!isCurrent()) return;
     const error = api.toAppError(reason);
+    if (error.kind === "connection" && tab.transaction !== "none") {
+      error.detail = "Perubahan yang belum di-commit ikut hilang.";
+    } else if (error.kind !== "connection" && sessionId) {
+      await refreshTransaction(tabId, sessionId);
+      if (!isCurrent()) return;
+    }
     update({ status: error.kind === "cancelled" ? "cancelled" : "error", error });
     if (error.kind === "connection") dropSession(tabId);
     log(tabId, false, error.kind === "cancelled" ? "Query dibatalkan." : error.message);
   }
+}
+
+async function refreshTransaction(tabId: string, sessionId: string) {
+  const transaction = await api.transactionState(sessionId).catch(() => "none" as const);
+  if (findTab(tabId)?.sessionId === sessionId) updateTab(tabId, { transaction });
+}
+
+export async function endTransaction(tabId: string, commit: boolean) {
+  const sessionId = findTab(tabId)?.sessionId;
+  if (!sessionId || findTab(tabId)?.run?.status === "running") return;
+  try {
+    await api.endTransaction(sessionId, commit);
+    const text = commit ? "Transaksi di-commit." : "Transaksi di-rollback.";
+    log(tabId, true, text);
+    notify(text);
+  } catch (reason) {
+    const error = api.toAppError(reason);
+    // Pesannya bisa panjang dan penting, jadi tampilkan di panel, bukan hanya di status bar.
+    log(tabId, false, [error.message, error.detail].filter(Boolean).join(" "));
+    setPane(tabId, "output");
+    notify(commit ? "Commit gagal." : "Rollback gagal.");
+    if (error.kind === "connection") return dropSession(tabId);
+  }
+  await refreshTransaction(tabId, sessionId);
 }
 
 export async function cancelRun(tabId: string) {
@@ -358,5 +415,5 @@ export function previewTable(connectionId: string, schema: string, table: string
   const connection = findConnection(connectionId);
   if (!connection) return;
   const tabId = newConsole(connectionId, `SELECT * FROM ${qualifiedName(connection, schema, table)};`);
-  if (tabId) void runStatement(tabId);
+  if (tabId) runAtCursor(tabId);
 }

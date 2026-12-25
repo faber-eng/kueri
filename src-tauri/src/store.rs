@@ -34,6 +34,14 @@ impl Store {
                  position      INTEGER NOT NULL
              );",
         )?;
+        // user_version mencatat perubahan struktur mana yang sudah diterapkan ke file ini.
+        let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version < 1 {
+            db.execute_batch(
+                "ALTER TABLE consoles ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;
+                 PRAGMA user_version = 1;",
+            )?;
+        }
         Ok(Self { db })
     }
 
@@ -73,7 +81,7 @@ impl Store {
     pub fn consoles(&self) -> Result<Vec<Console>, AppError> {
         let mut statement = self
             .db
-            .prepare("SELECT id, connection_id, name, content, position FROM consoles ORDER BY position, rowid")?;
+            .prepare("SELECT id, connection_id, name, content, position, manual FROM consoles ORDER BY position, rowid")?;
         let consoles = statement.query_map([], |row| {
             Ok(Console {
                 id: row.get(0)?,
@@ -81,6 +89,7 @@ impl Store {
                 name: row.get(2)?,
                 content: row.get(3)?,
                 position: row.get(4)?,
+                manual: row.get(5)?,
             })
         })?;
         Ok(consoles.collect::<Result<_, _>>()?)
@@ -88,13 +97,14 @@ impl Store {
 
     pub fn save_console(&self, console: &Console) -> Result<(), AppError> {
         self.db.execute(
-            "INSERT INTO consoles (id, connection_id, name, content, position) VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO consoles (id, connection_id, name, content, position, manual) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (id) DO UPDATE SET
                  connection_id = excluded.connection_id,
                  name = excluded.name,
                  content = excluded.content,
-                 position = excluded.position",
-            params![console.id, console.connection_id, console.name, console.content, console.position],
+                 position = excluded.position,
+                 manual = excluded.manual",
+            params![console.id, console.connection_id, console.name, console.content, console.position, console.manual],
         )?;
         Ok(())
     }
@@ -153,6 +163,25 @@ mod tests {
     }
 
     #[test]
+    fn file_dari_versi_lama_diperbarui_sekali() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE connections (id TEXT PRIMARY KEY, config TEXT NOT NULL);
+             CREATE TABLE consoles (id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, name TEXT NOT NULL,
+                 content TEXT NOT NULL, position INTEGER NOT NULL);
+             INSERT INTO connections VALUES ('a', '{}');
+             INSERT INTO consoles VALUES ('c', 'a', 'console_1.sql', 'SELECT 1', 0);",
+        )
+        .unwrap();
+        let store = Store::init(Store::init(db).unwrap().db).unwrap();
+        let console = &store.consoles().unwrap()[0];
+        assert_eq!(
+            (console.content.as_str(), console.manual),
+            ("SELECT 1", false)
+        );
+    }
+
+    #[test]
     fn hapus_koneksi_ikut_menghapus_console() {
         let store = Store::in_memory().unwrap();
         store.save_connection(&connection("a")).unwrap();
@@ -162,6 +191,7 @@ mod tests {
             name: "console_1.sql".into(),
             content: "SELECT 1;".into(),
             position: 0,
+            manual: true,
         };
         store.save_console(&console).unwrap();
         assert_eq!(store.consoles().unwrap(), vec![console]);

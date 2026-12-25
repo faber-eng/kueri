@@ -95,6 +95,17 @@ impl AppError {
             Error::Io(_) | Error::Driver(DriverError::ConnectionClosed) if !sql.is_empty() => {
                 Self::disconnected()
             }
+            // Untuk nama user yang tidak ada, MySQL menyamarkannya dengan metode login acak. Jadi
+            // error ini lebih sering berarti salah nama user daripada metode yang tidak didukung.
+            Error::Driver(DriverError::UnknownAuthPlugin { name }) => Self {
+                detail: Some(format!(
+                    "Kalau sudah benar, akun ini memakai metode login {name} yang belum didukung Kueri."
+                )),
+                ..Self::new(
+                    ErrorKind::Connection,
+                    "Login ditolak server. Cek user dan password-nya.",
+                )
+            },
             other => Self::new(ErrorKind::Connection, root_cause(&other)),
         }
     }

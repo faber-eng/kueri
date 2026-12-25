@@ -1,4 +1,4 @@
-use super::sql::{is_plain_read, transaction_change};
+use super::sql::{can_use_cursor, is_plain_read, transaction_change};
 use super::{BATCH, CONNECT_TIMEOUT, busy, read_ca};
 use crate::error::{AppError, ErrorKind};
 use crate::model::*;
@@ -18,7 +18,8 @@ pub struct PostgresSession {
     tls: MakeTlsConnector,
     notices: Arc<Mutex<Vec<String>>>,
     busy: AtomicBool,
-    in_transaction: AtomicBool,
+    /// tokio-postgres tidak meneruskan status transaksi dari server, jadi dicatat sendiri.
+    transaction: Mutex<TransactionState>,
 }
 
 /// Menandai session sibuk, dan otomatis melepasnya lewat cara apa pun fungsi berakhir.
@@ -86,7 +87,7 @@ impl PostgresSession {
             tls,
             notices,
             busy: AtomicBool::new(false),
-            in_transaction: AtomicBool::new(false),
+            transaction: Mutex::new(TransactionState::None),
         })
     }
 
@@ -188,18 +189,94 @@ impl PostgresSession {
         })
     }
 
+    pub fn transaction(&self) -> TransactionState {
+        *self.transaction.lock().unwrap()
+    }
+
+    fn set_transaction(&self, state: TransactionState) {
+        *self.transaction.lock().unwrap() = state;
+    }
+
+    fn acquire(&self) -> Result<BusyGuard<'_>, AppError> {
+        if self.busy.swap(true, Ordering::Acquire) {
+            return Err(busy());
+        }
+        Ok(BusyGuard(&self.busy))
+    }
+
+    pub async fn end_transaction(&self, commit: bool) -> Result<(), AppError> {
+        let _guard = self.acquire()?;
+        if commit && self.transaction() == TransactionState::Failed {
+            // Server menerima COMMIT di sini, tapi diam-diam melakukan rollback.
+            return Err(AppError::app(
+                "Ada statement yang gagal, jadi transaksi ini hanya bisa di-rollback.",
+            ));
+        }
+        let sql = if commit { "COMMIT" } else { "ROLLBACK" };
+        let result = self.client.batch_execute(sql).await;
+        // Commit yang ditolak, misalnya oleh constraint yang ditunda, juga mengakhiri transaksi.
+        self.set_transaction(TransactionState::None);
+        result.map_err(|error| self.query_error(error, sql))
+    }
+
     pub async fn run(
+        &self,
+        sql: &str,
+        limit: usize,
+        manual: bool,
+        emit: impl FnMut(QueryEvent) + Send,
+    ) -> Result<QuerySummary, AppError> {
+        use TransactionState::*;
+        let _guard = self.acquire()?;
+        self.notices.lock().unwrap().clear();
+
+        let before = self.transaction();
+        let change = transaction_change(sql);
+        let opened_here = manual && before == None && change.is_none();
+        if opened_here {
+            self.client
+                .batch_execute("BEGIN")
+                .await
+                .map_err(|error| self.query_error(error, sql))?;
+            self.set_transaction(Open);
+        }
+
+        let mut result = self.execute(sql, limit, emit).await;
+        match &mut result {
+            Ok(summary) => {
+                if before == Failed && change == Some(false) && !sql_starts_with_rollback(sql) {
+                    summary.notices.push(
+                        "WARNING: Transaksi di-rollback, karena ada statement yang gagal.".into(),
+                    );
+                }
+                match change {
+                    Some(open) => self.set_transaction(if open { Open } else { None }),
+                    // Di transaksi yang gagal, server hanya menerima ROLLBACK TO SAVEPOINT.
+                    Option::None if before == Failed => self.set_transaction(Open),
+                    Option::None => {}
+                }
+            }
+            Err(error) if error.code.is_none() || change == Some(false) => {
+                self.set_transaction(None);
+            }
+            // Belum ada perubahan lain di transaksi ini, jadi tidak perlu ditinggal dalam keadaan gagal.
+            Err(_) if opened_here => {
+                let _ = self.client.batch_execute("ROLLBACK").await;
+                self.set_transaction(None);
+            }
+            // Satu error menggagalkan seluruh transaksi di PostgreSQL.
+            Err(_) if before != None => self.set_transaction(Failed),
+            Err(_) => {}
+        }
+        result
+    }
+
+    async fn execute(
         &self,
         sql: &str,
         limit: usize,
         mut emit: impl FnMut(QueryEvent) + Send,
     ) -> Result<QuerySummary, AppError> {
-        if self.busy.swap(true, Ordering::Acquire) {
-            return Err(busy());
-        }
-        let _guard = BusyGuard(&self.busy);
-        self.notices.lock().unwrap().clear();
-
         let fail = |error| self.query_error(error, sql);
         let started = Instant::now();
 
@@ -230,7 +307,25 @@ impl PostgresSession {
 
         // Langkah 2: jalankan lewat simple query protocol. Server mengirim semua nilai sebagai teks,
         // jadi tipe apa pun bisa ditampilkan tanpa decode satu per satu.
-        let mut stream = pin!(self.client.simple_query_raw(sql).await.map_err(fail)?);
+        //
+        // Di dalam transaksi, query tidak bisa dihentikan di tengah tanpa menggagalkan transaksinya.
+        // Jadi hasilnya dibaca lewat cursor: server hanya mengerjakan baris yang diminta.
+        let cursor = self.transaction() == TransactionState::Open
+            && !statement.columns().is_empty()
+            && can_use_cursor(sql);
+        let source = if cursor {
+            self.client
+                .batch_execute(&format!("DECLARE kueri_hasil NO SCROLL CURSOR FOR {sql}"))
+                .await
+                .map_err(|error| AppError {
+                    position: None,
+                    ..self.query_error(error, sql)
+                })?;
+            format!("FETCH FORWARD {} FROM kueri_hasil", limit + 1)
+        } else {
+            sql.to_string()
+        };
+        let mut stream = pin!(self.client.simple_query_raw(&source).await.map_err(fail)?);
         let (mut batch, mut row_count, mut affected, mut truncated) = (Vec::new(), 0, None, false);
         while let Some(message) = stream.try_next().await.map_err(fail)? {
             match message {
@@ -264,9 +359,8 @@ impl PostgresSession {
         if truncated {
             // Sisa baris harus dihabiskan dulu sebelum session bisa dipakai lagi. Untuk query yang
             // hanya membaca, server disuruh berhenti supaya cepat. Statement lain dibiarkan selesai:
-            // membatalkan INSERT ... RETURNING akan membatalkan INSERT-nya juga, dan cancel di dalam
-            // transaksi akan menggagalkan seluruh transaksi.
-            if plain_read && !self.in_transaction.load(Ordering::Relaxed) {
+            // membatalkan INSERT ... RETURNING akan membatalkan INSERT-nya juga.
+            if plain_read && self.transaction() == TransactionState::None {
                 self.cancel().await?;
                 while let Some(Ok(_)) = stream.next().await {}
             } else {
@@ -278,8 +372,11 @@ impl PostgresSession {
             }
         }
 
-        if let Some(open) = transaction_change(sql) {
-            self.in_transaction.store(open, Ordering::Relaxed);
+        if cursor {
+            self.client
+                .batch_execute("CLOSE kueri_hasil")
+                .await
+                .map_err(fail)?;
         }
 
         Ok(QuerySummary {
@@ -307,6 +404,11 @@ impl PostgresSession {
         }
         AppError::from_postgres(error, sql)
     }
+}
+
+fn sql_starts_with_rollback(sql: &str) -> bool {
+    let start = sql.trim_start().get(..8).unwrap_or_default();
+    start.eq_ignore_ascii_case("rollback")
 }
 
 fn metadata_error(error: tokio_postgres::Error) -> AppError {

@@ -89,13 +89,13 @@ Prinsip:
 - [ ] Tabel tanpa primary key menjadi read-only
 
 ### Transaksi
-- [ ] Mode Auto/Manual
-- [ ] Tombol commit dan rollback
-- [ ] Peringatan saat menutup tab yang belum commit
+- [x] Mode Auto/Manual, diingat per console
+- [x] Tombol commit dan rollback
+- [x] Peringatan saat menutup tab atau app yang transaksinya belum di-commit
 
 ### Mode aman
 - [x] Koneksi read-only di level session (selesai di v0.1)
-- [ ] Konfirmasi untuk `UPDATE`/`DELETE` tanpa `WHERE`
+- [x] Konfirmasi untuk `UPDATE`/`DELETE` tanpa `WHERE`
 
 ### Produktivitas
 - [ ] Autocomplete tabel, kolom, dan alias
@@ -145,6 +145,10 @@ Prinsip:
 - **PostgreSQL dulu, lalu MySQL:** MySQL menjadi ujian apakah interface driver sudah benar.
 - **Result grid ditulis sendiri:** Glide Data Grid versi stabil belum mendukung React 19, dan grid baca dengan tinggi baris tetap cukup sederhana.
 - **Hasil yang dipotong:** server hanya disuruh berhenti kalau statement-nya pasti membaca saja dan tidak sedang di dalam transaksi. Selain itu, statement dibiarkan selesai supaya `INSERT ... RETURNING` tidak ikut batal.
+- **Mode Manual membuka transaksi saat statement pertama dijalankan**, termasuk `SELECT`. Kalau statement pertama itu gagal, transaksinya langsung ditutup lagi.
+- **Hasil besar di dalam transaksi PostgreSQL dibaca lewat cursor**, karena menghentikan query di tengah jalan akan menggagalkan seluruh transaksi. MySQL tidak punya masalah ini.
+- **Satu statement gagal** membuat transaksi PostgreSQL hanya bisa di-rollback, sedangkan di MySQL transaksinya tetap bisa dilanjutkan. UI menampilkan apa adanya.
+- **DDL di MySQL tidak bisa di-rollback** dan ikut meng-commit perubahan sebelumnya. Kueri memberi tahu setelah statement-nya jalan.
 - **Posisi error di MySQL ditebak dari pesannya**, karena server tidak mengirim posisi. Kalau ada lebih dari satu kemungkinan, tidak ada yang ditandai.
 - **`CALL` di MySQL** bisa menghasilkan beberapa hasil, dan yang ditampilkan hanya yang pertama.
 - **Mode read-only ditegakkan server** lewat `default_transaction_read_only` di PostgreSQL dan `SET SESSION TRANSACTION READ ONLY` di MySQL. Ini pagar untuk salah ketik, karena masih bisa dimatikan dengan `SET`. Untuk production, tetap pakai user database yang memang read-only.

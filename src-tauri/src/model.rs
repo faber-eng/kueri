@@ -60,6 +60,17 @@ pub struct Console {
     pub name: String,
     pub content: String,
     pub position: i64,
+    /// Mode transaksi manual: perubahan baru permanen setelah commit.
+    pub manual: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TransactionState {
+    None,
+    Open,
+    /// Ada statement yang gagal, jadi hanya bisa di-rollback. Hanya terjadi di PostgreSQL.
+    Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

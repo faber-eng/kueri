@@ -43,7 +43,7 @@ async fn run(
 ) -> (Vec<ResultColumn>, Vec<Row>, QuerySummary) {
     let (mut columns, mut rows) = (Vec::new(), Vec::new());
     let summary = session
-        .run(sql, limit, |event| match event {
+        .run(sql, limit, false, |event| match event {
             QueryEvent::Columns { columns: c } => columns = c,
             QueryEvent::Rows { rows: r } => rows.extend(r),
         })
@@ -53,7 +53,7 @@ async fn run(
 }
 
 async fn error(session: &Session, sql: &str) -> kueri_lib::error::AppError {
-    session.run(sql, 500, |_| {}).await.unwrap_err()
+    session.run(sql, 500, false, |_| {}).await.unwrap_err()
 }
 
 #[tokio::test]
@@ -158,7 +158,8 @@ async fn hasil_terpotong_tidak_menggagalkan_transaksi() {
 async fn cancel_menghentikan_query() {
     let session = Arc::new(session().await);
     let running = session.clone();
-    let task = tokio::spawn(async move { running.run("SELECT pg_sleep(30)", 500, |_| {}).await });
+    let task =
+        tokio::spawn(async move { running.run("SELECT pg_sleep(30)", 500, false, |_| {}).await });
     tokio::time::sleep(Duration::from_millis(400)).await;
     // Session yang sibuk menolak query kedua, bukan mengantrekannya diam-diam.
     assert_eq!(error(&session, "SELECT 1").await.kind, ErrorKind::App);
@@ -309,4 +310,132 @@ async fn sertifikat_diperiksa_sesuai_mode_ssl() {
     connect(&with(SslMode::VerifyCa, Some(&ca), "127.0.0.1"))
         .await
         .unwrap();
+}
+
+/// Jalankan dalam mode manual, seperti console yang transaksinya diatur ke Manual.
+async fn manual(
+    session: &Session,
+    sql: &str,
+) -> Result<(Vec<Row>, QuerySummary), kueri_lib::error::AppError> {
+    let mut rows = Vec::new();
+    let summary = session
+        .run(sql, 500, true, |event| {
+            if let QueryEvent::Rows { rows: r } = event {
+                rows.extend(r);
+            }
+        })
+        .await?;
+    Ok((rows, summary))
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn mode_manual_menunggu_commit() {
+    use TransactionState::{Failed, None as Closed, Open};
+    let (session, other) = (session().await, session().await);
+    run(&session, "DROP TABLE IF EXISTS kueri_tes_manual", 1).await;
+    run(
+        &session,
+        "CREATE TABLE kueri_tes_manual (id int PRIMARY KEY)",
+        1,
+    )
+    .await;
+    let count = async || {
+        run(&other, "SELECT count(*) FROM kueri_tes_manual", 1)
+            .await
+            .1[0][0]
+            .clone()
+            .unwrap()
+    };
+
+    manual(&session, "INSERT INTO kueri_tes_manual VALUES (1)")
+        .await
+        .unwrap();
+    assert_eq!((session.transaction(), count().await.as_str()), (Open, "0"));
+
+    // Hasil besar dibaca lewat cursor: cepat, dan transaksinya tetap utuh.
+    let started = Instant::now();
+    let (rows, summary) = manual(
+        &session,
+        "SELECT g FROM generate_series(1, 50000000) g -- akhir",
+    )
+    .await
+    .unwrap();
+    assert!(rows.len() == 500 && summary.truncated && summary.can_load_more);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    for sql in [
+        "VALUES (1), (2)",
+        "TABLE kueri_tes_manual",
+        "SHOW work_mem",
+        "WITH x AS (SELECT 1) SELECT * FROM x",
+    ] {
+        assert!(!manual(&session, sql).await.unwrap().1.truncated, "{sql}");
+    }
+    assert_eq!(session.transaction(), Open);
+    session.end_transaction(true).await.unwrap();
+    assert_eq!(
+        (session.transaction(), count().await.as_str()),
+        (Closed, "1")
+    );
+
+    // Satu statement gagal: commit ditolak, rollback membersihkan.
+    manual(&session, "DELETE FROM kueri_tes_manual")
+        .await
+        .unwrap();
+    assert!(manual(&session, "SELECT salah").await.is_err());
+    assert_eq!(session.transaction(), Failed);
+    assert!(session.end_transaction(true).await.is_err());
+    session.end_transaction(false).await.unwrap();
+    assert_eq!(
+        (session.transaction(), count().await.as_str()),
+        (Closed, "1")
+    );
+
+    // Savepoint bisa memulihkan transaksi yang gagal.
+    manual(&session, "INSERT INTO kueri_tes_manual VALUES (2)")
+        .await
+        .unwrap();
+    manual(&session, "SAVEPOINT a").await.unwrap();
+    assert!(
+        manual(&session, "INSERT INTO kueri_tes_manual VALUES (2)")
+            .await
+            .is_err()
+    );
+    manual(&session, "ROLLBACK TO a").await.unwrap();
+    assert_eq!(session.transaction(), Open);
+    // COMMIT yang diketik setelah gagal sebenarnya rollback, dan itu harus diberitahukan.
+    assert!(manual(&session, "SELECT 1/0").await.is_err());
+    let summary = manual(&session, "COMMIT").await.unwrap().1;
+    assert!(
+        summary.notices.iter().any(|n| n.contains("di-rollback")),
+        "{summary:?}"
+    );
+    assert_eq!(
+        (session.transaction(), count().await.as_str()),
+        (Closed, "1")
+    );
+
+    // Statement pertama yang gagal tidak meninggalkan transaksi terbuka.
+    assert!(manual(&session, "VACUUM kueri_tes_manual").await.is_err());
+    assert_eq!(session.transaction(), Closed);
+    run(&session, "DROP TABLE kueri_tes_manual", 1).await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn commit_yang_ditolak_mengakhiri_transaksi() {
+    let session = session().await;
+    run(&session, "CREATE TEMP TABLE induk (id int PRIMARY KEY)", 1).await;
+    run(
+        &session,
+        "CREATE TEMP TABLE anak (id int REFERENCES induk DEFERRABLE INITIALLY DEFERRED)",
+        1,
+    )
+    .await;
+    manual(&session, "INSERT INTO anak VALUES (9)")
+        .await
+        .unwrap();
+    let error = session.end_transaction(true).await.unwrap_err();
+    assert_eq!(error.code.as_deref(), Some("23503"));
+    assert_eq!(session.transaction(), TransactionState::None);
 }

@@ -1,5 +1,5 @@
-import { Database, Play, Stop } from "@phosphor-icons/react";
-import { cancelRun, runStatement, setTabConnection } from "../actions";
+import { ArrowCounterClockwise, Check, Database, Play, Stop } from "@phosphor-icons/react";
+import { cancelRun, endTransaction, runAtCursor, setManual, setTabConnection } from "../actions";
 import { setLayout, useApp, type Tab } from "../store";
 import { ResultPanel } from "./ResultPanel";
 import { Splitter } from "./Splitter";
@@ -9,6 +9,8 @@ export function ConsoleView({ tab }: { tab: Tab }) {
   const connections = useApp((state) => state.connections);
   const layout = useApp((state) => state.layout);
   const engine = connections.find((connection) => connection.id === tab.connectionId)?.engine ?? "postgres";
+  const inTransaction = tab.transaction !== "none";
+  const finishFirst = inTransaction ? "Commit atau rollback dulu" : undefined;
   const running = tab.run?.status === "running";
   return (
     <div className="console">
@@ -18,7 +20,7 @@ export function ConsoleView({ tab }: { tab: Tab }) {
           className="primary"
           disabled={running}
           title="Jalankan statement di posisi kursor (Cmd+Enter)"
-          onClick={() => void runStatement(tab.id)}
+          onClick={() => runAtCursor(tab.id)}
         >
           <Play aria-hidden />
           Jalankan
@@ -27,13 +29,42 @@ export function ConsoleView({ tab }: { tab: Tab }) {
           <Stop aria-hidden />
           Batalkan
         </button>
+        <span className="divider" />
+        <label className="labelled" title={finishFirst ?? "Manual: perubahan baru permanen setelah commit"}>
+          Transaksi
+          <select
+            value={tab.manual ? "manual" : "auto"}
+            disabled={running || inTransaction}
+            onChange={(event) => setManual(tab.id, event.target.value === "manual")}
+          >
+            <option value="auto">Auto</option>
+            <option value="manual">Manual</option>
+          </select>
+        </label>
+        {(tab.manual || inTransaction) && (
+          <>
+            <button
+              type="button"
+              disabled={running || tab.transaction !== "open"}
+              title={tab.transaction === "failed" ? "Ada statement yang gagal, jadi hanya bisa di-rollback" : undefined}
+              onClick={() => void endTransaction(tab.id, true)}
+            >
+              <Check aria-hidden />
+              Commit
+            </button>
+            <button type="button" disabled={running || !inTransaction} onClick={() => void endTransaction(tab.id, false)}>
+              <ArrowCounterClockwise aria-hidden />
+              Rollback
+            </button>
+          </>
+        )}
         <span className="gap" />
-        <label className="connection">
+        <label className="labelled" title={finishFirst}>
           <Database className="conn" aria-hidden />
           <select
             aria-label="Koneksi console"
             value={tab.connectionId}
-            disabled={running}
+            disabled={running || inTransaction}
             onChange={(event) => setTabConnection(tab.id, event.target.value)}
           >
             {connections.map((connection) => (

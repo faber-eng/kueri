@@ -2,13 +2,15 @@
 
 use crate::db::Session;
 use crate::error::AppError;
-use crate::model::{Connection, Console, QueryEvent, QuerySummary, Relation, TableDetails};
+use crate::model::{
+    Connection, Console, QueryEvent, QuerySummary, Relation, TableDetails, TransactionState,
+};
 use crate::secrets;
 use crate::store::Store;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use tauri::State;
 use tauri::ipc::Channel;
+use tauri::{AppHandle, State};
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, AppError>;
@@ -25,6 +27,14 @@ impl AppState {
             store: Mutex::new(store),
             sessions: Mutex::default(),
         }
+    }
+
+    pub fn has_open_transaction(&self) -> bool {
+        self.sessions
+            .lock()
+            .unwrap()
+            .values()
+            .any(|session| session.transaction() != TransactionState::None)
     }
 
     /// Arc di-clone supaya kunci daftar session tidak ditahan selama query berjalan.
@@ -154,11 +164,12 @@ pub async fn run_query(
     session_id: String,
     sql: String,
     limit: usize,
+    manual: bool,
     on_event: Channel<QueryEvent>,
 ) -> Result<QuerySummary> {
     let session = state.session(&session_id)?;
     session
-        .run(&sql, limit, move |event| {
+        .run(&sql, limit, manual, move |event| {
             // Gagal kirim berarti window sudah ditutup, tidak ada yang perlu dilakukan.
             let _ = on_event.send(event);
         })
@@ -168,6 +179,26 @@ pub async fn run_query(
 #[tauri::command]
 pub async fn cancel_query(state: State<'_, AppState>, session_id: String) -> Result<()> {
     state.session(&session_id)?.cancel().await
+}
+
+#[tauri::command]
+pub fn transaction_state(state: State<AppState>, session_id: String) -> Result<TransactionState> {
+    Ok(state.session(&session_id)?.transaction())
+}
+
+#[tauri::command]
+pub async fn end_transaction(
+    state: State<'_, AppState>,
+    session_id: String,
+    commit: bool,
+) -> Result<()> {
+    state.session(&session_id)?.end_transaction(commit).await
+}
+
+/// Keluar tanpa bertanya lagi. Transaksi yang masih terbuka di-rollback oleh server.
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]

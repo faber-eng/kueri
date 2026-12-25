@@ -6,6 +6,7 @@ mod postgres;
 mod sql;
 
 use crate::error::{AppError, ErrorKind};
+use crate::model::TransactionState;
 use crate::model::{Connection, Engine, QueryEvent, QuerySummary, Relation, SslMode, TableDetails};
 use mysql::MysqlSession;
 use postgres::PostgresSession;
@@ -89,15 +90,32 @@ impl Session {
     }
 
     /// Jalankan satu statement. Baris dikirim bertahap lewat `emit`, maksimal `limit` baris.
+    /// Kalau `manual`, transaksi dibuka otomatis dan dibiarkan terbuka sampai `end_transaction`.
     pub async fn run(
         &self,
         sql: &str,
         limit: usize,
+        manual: bool,
         emit: impl FnMut(QueryEvent) + Send,
     ) -> Result<QuerySummary, AppError> {
         match self {
-            Self::Postgres(session) => session.run(sql, limit, emit).await,
-            Self::Mysql(session) => session.run(sql, limit, emit).await,
+            Self::Postgres(session) => session.run(sql, limit, manual, emit).await,
+            Self::Mysql(session) => session.run(sql, limit, manual, emit).await,
+        }
+    }
+
+    pub fn transaction(&self) -> TransactionState {
+        match self {
+            Self::Postgres(session) => session.transaction(),
+            Self::Mysql(session) => session.transaction(),
+        }
+    }
+
+    /// Commit atau rollback transaksi yang sedang terbuka.
+    pub async fn end_transaction(&self, commit: bool) -> Result<(), AppError> {
+        match self {
+            Self::Postgres(session) => session.end_transaction(commit).await,
+            Self::Mysql(session) => session.end_transaction(commit).await,
         }
     }
 

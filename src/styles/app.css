@@ -199,7 +199,13 @@ input[type="checkbox"] {
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
-.toolbar .connection {
+.toolbar .divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 3px 2px;
+  background: var(--line);
+}
+.toolbar .labelled {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -231,6 +237,9 @@ input[type="checkbox"] {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+.status .error {
+  color: var(--error);
 }
 .status .notice {
   margin-left: auto;
@@ -265,6 +274,13 @@ input[type="checkbox"] {
 .tab > button:first-child,
 .tab > button:first-child:hover {
   background: none;
+}
+/* Menandai transaksi yang belum di-commit. */
+.tab .uncommitted {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--conn);
 }
 .tab .icon {
   width: 22px;
@@ -647,6 +663,21 @@ dialog .content {
   flex: 1;
   padding: 14px 16px;
   overflow: auto;
+}
+dialog .content p + p {
+  margin-top: 8px;
+}
+dialog .content pre {
+  max-height: 200px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--editor);
+  font: 13px/20px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 dialog .actions {
   flex: none;

@@ -4,11 +4,13 @@ import { useApp } from "../store";
 import { Modal } from "./Modal";
 
 export function CloseTabDialog({ id }: { id: string }) {
-  const name = useApp((state) => state.tabs.find((tab) => tab.id === id)?.name ?? "");
+  const tab = useApp((state) => state.tabs.find((item) => item.id === id));
+  if (!tab) return null;
   return (
-    <Modal icon={Warning} title={`Tutup ${name}`}>
+    <Modal icon={Warning} title={`Tutup ${tab.name}`}>
       <div className="content">
-        <p>Isi console ini akan dihapus dan tidak bisa dikembalikan.</p>
+        {tab.transaction !== "none" && <p>Transaksinya belum di-commit. Perubahannya akan di-rollback.</p>}
+        {tab.content.trim() && <p>Isi console ini akan dihapus dan tidak bisa dikembalikan.</p>}
       </div>
       <div className="actions">
         <span className="gap" />
