@@ -173,3 +173,42 @@ export function missingWhere(sql: string, engine: Engine): UnsafeVerb | null {
   // EXPLAIN biasa hanya menampilkan rencana, tapi EXPLAIN ANALYZE benar-benar menjalankannya.
   return explain && !analyze ? null : found;
 }
+
+const isTerminated = (statement: Statement | undefined) =>
+  !statement || statement.from + statement.sql.length < statement.to;
+
+/**
+ * Tambahkan satu statement di akhir dokumen, tanpa menyatu dengan statement sebelumnya.
+ * `cursor` adalah posisi di ujung statement yang baru.
+ */
+export function appendStatement(text: string, sql: string, engine: Engine) {
+  const from = text.trimEnd().length;
+  const before = text.slice(0, from);
+  let gap = "";
+  if (!isTerminated(splitStatements(before, engine).at(-1))) {
+    // Kalau baris terakhirnya komentar, titik koma di baris yang sama akan ikut menjadi komentar.
+    gap = isTerminated(splitStatements(`${before};`, engine).at(-1)) ? ";" : "\n;";
+  }
+  if (from) gap += "\n\n";
+  // Procedure MySQL berisi titik koma, jadi perlu pembatas lain supaya tidak terpecah.
+  const single = splitStatements(`${sql};`, engine).length === 1;
+  const [open, close] = single || engine !== "mysql" ? ["", ";"] : ["DELIMITER $$\n", "$$\nDELIMITER ;"];
+  const insert = gap + open + sql + close;
+  return { from, to: text.length, insert, cursor: from + gap.length + open.length + sql.length };
+}
+
+const HISTORY_MAX_CHARS = 100_000;
+const HAS_PASSWORD = [
+  /\bpassword\s*(e?'|\$)/i, // CREATE USER ... PASSWORD '...'
+  /^\s*(--.*\n\s*)*set\s+password\b/i, // Bukan UPDATE users SET password
+  /\bidentified\s+(with\s+\S+\s+)?(by|as)\b/i,
+  /\bpassword=[^\s']/i, // Di dalam teks koneksi, misalnya dblink('host=... password=...')
+  /:\/\/[^\s/:@']+:[^\s@']+@/, // postgresql://user:password@host
+];
+
+/** Alasan sebuah query tidak boleh masuk riwayat, atau null kalau boleh. */
+export function historyBlocker(sql: string): string | null {
+  if (HAS_PASSWORD.some((pattern) => pattern.test(sql))) return "Tidak disimpan di riwayat karena sepertinya berisi password.";
+  if (sql.length > HISTORY_MAX_CHARS) return "Tidak disimpan di riwayat karena terlalu panjang.";
+  return null;
+}

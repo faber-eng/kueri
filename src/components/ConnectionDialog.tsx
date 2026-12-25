@@ -303,7 +303,7 @@ export function ConnectionDialog({ id }: { id: string | null }) {
         <div className="actions">
           <p className="result error" role="alert">
             <WarningCircle aria-hidden />
-            <span>Hapus koneksi {draft.name}? Password di Keychain dan semua console miliknya ikut dihapus.</span>
+            <span>Hapus koneksi {draft.name}? Password di Keychain, semua console, dan riwayat query miliknya ikut dihapus.</span>
           </p>
           <button type="button" className="bordered" autoFocus onClick={() => setConfirmDelete(false)}>
             Batal

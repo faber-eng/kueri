@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { qualifiedName } from "./engines";
-import { missingWhere, splitStatements, statementAt } from "./sql";
+import { missingWhere, splitStatements, statementAt, appendStatement, historyBlocker } from "./sql";
 import type { Connection, Engine } from "./types";
 
 const texts = (sql: string, engine: Engine = "postgres") => splitStatements(sql, engine).map((statement) => statement.sql);
@@ -109,4 +109,43 @@ it("memberi tanda kutip hanya kalau perlu", () => {
   expect(qualifiedName(mysql, "toko", "Orders")).toBe("Orders");
   expect(qualifiedName(mysql, "toko", "order")).toBe("`order`");
   expect(qualifiedName({ ...mysql, database: "" }, "toko", "a`b")).toBe("toko.`a``b`");
+});
+
+describe("appendStatement", () => {
+  const append = (text: string, sql: string, engine: Engine = "postgres") => {
+    const { from, to, insert, cursor } = appendStatement(text, sql, engine);
+    const result = text.slice(0, from) + insert + text.slice(to);
+    // Komentar di atas statement ikut dianggap bagian dari statement itu.
+    expect(statementAt(result, cursor, engine)?.sql.replace("-- catatan\n\n", "")).toBe(sql);
+    return result;
+  };
+  it("tidak menyatu dengan statement sebelumnya", () => {
+    expect(append("", "SELECT 2")).toBe("SELECT 2;");
+    expect(append("SELECT 1;\n\n\n", "SELECT 2")).toBe("SELECT 1;\n\nSELECT 2;");
+    expect(append("SELECT 1\n", "SELECT 2")).toBe("SELECT 1;\n\nSELECT 2;");
+    expect(append("SELECT 1 -- satu", "SELECT 2")).toBe("SELECT 1 -- satu\n;\n\nSELECT 2;");
+    expect(append("-- catatan", "SELECT 2")).toBe("-- catatan\n\nSELECT 2;");
+  });
+  it("procedure MySQL memakai DELIMITER", () => {
+    const sql = "CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END";
+    expect(append("SELECT 1", sql, "mysql")).toBe(`SELECT 1;\n\nDELIMITER $$\n${sql}$$\nDELIMITER ;`);
+  });
+});
+
+describe("historyBlocker", () => {
+  it.each([
+    "CREATE USER budi PASSWORD 'abc'",
+    "ALTER ROLE budi WITH ENCRYPTED PASSWORD 'abc'",
+    "CREATE USER budi IDENTIFIED BY 'abc'",
+    "ALTER USER budi IDENTIFIED WITH caching_sha2_password BY 'abc'",
+    "SET PASSWORD FOR budi = 'abc'",
+    "SELECT * FROM dblink('host=x password=abc', 'SELECT 1')",
+    "CREATE SUBSCRIPTION s CONNECTION 'postgresql://budi:abc@x/y' PUBLICATION p",
+  ])("%s", (sql) => expect(historyBlocker(sql)).toContain("password"));
+  it.each([
+    "CREATE TABLE users (id int, password varchar(80) DEFAULT '')",
+    "SELECT password FROM users WHERE password = 'x'",
+    "UPDATE users SET password = NULL WHERE id = 1",
+  ])("%s", (sql) => expect(historyBlocker(sql)).toBeNull());
+  it("query raksasa", () => expect(historyBlocker("x".repeat(100_001))).toContain("panjang"));
 });

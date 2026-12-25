@@ -17,7 +17,7 @@ import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { cursors, editTab, findConsole, runAtCursor } from "../actions";
 import { dialects } from "../lib/dialects";
-import { statementAt } from "../lib/sql";
+import { appendStatement, statementAt } from "../lib/sql";
 import type { Engine } from "../lib/types";
 import { CompletionIcons, autocomplete } from "./autocomplete";
 import { useApp, type Run, type ConsoleTab } from "../store";
@@ -128,6 +128,15 @@ export function goToError(tab: ConsoleTab) {
   if (!range) return;
   active!.view.dispatch({ selection: { anchor: range.from, head: range.to }, scrollIntoView: true });
   active!.view.focus();
+}
+
+/** Tempel query dari riwayat di akhir console, tanpa menjalankannya. */
+export function pasteStatement(tab: ConsoleTab, sql: string) {
+  if (active?.tabId !== tab.id) return;
+  const { view } = active;
+  const { cursor, ...changes } = appendStatement(view.state.doc.toString(), sql, view.state.facet(engineOf));
+  view.dispatch({ changes, selection: { anchor: cursor }, scrollIntoView: true, userEvent: "input.paste" });
+  view.focus();
 }
 
 export function SqlEditor({ tab, engine }: { tab: ConsoleTab; engine: Engine }) {

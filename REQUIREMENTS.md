@@ -99,7 +99,7 @@ Prinsip:
 
 ### Produktivitas
 - [x] Autocomplete tabel, kolom, alias, CTE, dan keyword
-- [ ] Query history
+- [x] Riwayat query dengan pencarian, dari satu koneksi atau semuanya
 - [ ] Export CSV, JSON, dan SQL
 
 **Selesai jika:** pekerjaan harian di PostgreSQL dan MySQL bisa dilakukan tanpa membuka DBeaver.
@@ -156,6 +156,8 @@ Prinsip:
 - **Tab data tabel tidak disimpan**, jadi tidak terbuka lagi setelah app ditutup.
 - **Autocomplete membaca query dengan parser kecil sendiri**, yaitu `src/lib/completion.ts`. Bawaan CodeMirror tidak mengenali isi CTE dan subquery.
 - **Struktur tabel untuk autocomplete disimpan di memori** dan dibaca ulang setelah `CREATE`, `ALTER`, `DROP`, atau `COMMIT` dari Kueri. Perubahan dari luar baru terlihat setelah schema dimuat ulang.
+- **Riwayat mencatat query dari console saja**, termasuk yang gagal dan dibatalkan. Query yang sama cukup muncul sekali, dan tiap koneksi menyimpan 2.000 query terakhir.
+- **Query yang sepertinya berisi password tidak masuk riwayat**, misalnya `CREATE USER ... PASSWORD`. Begitu juga query yang lebih panjang dari 100.000 karakter.
 - **Posisi error di MySQL ditebak dari pesannya**, karena server tidak mengirim posisi. Kalau ada lebih dari satu kemungkinan, tidak ada yang ditandai.
 - **`CALL` di MySQL** bisa menghasilkan beberapa hasil, dan yang ditampilkan hanya yang pertama.
 - **Mode read-only ditegakkan server** lewat `default_transaction_read_only` di PostgreSQL dan `SET SESSION TRANSACTION READ ONLY` di MySQL. Ini pagar untuk salah ketik, karena masih bisa dimatikan dengan `SET`. Untuk production, tetap pakai user database yang memang read-only.

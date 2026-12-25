@@ -1,6 +1,7 @@
 import { useEffect } from "react";
-import { Database, PlugsConnected, Rows, SidebarSimple, TerminalWindow, WarningCircle } from "@phosphor-icons/react";
-import { cancelRun, flushSaves, newConsole, openDialog, requestCloseTab } from "./actions";
+import { ClockCounterClockwise, Database, PlugsConnected, Rows, SidebarSimple, TerminalWindow, WarningCircle } from "@phosphor-icons/react";
+import { cancelRun, flushSaves, newConsole, openDialog, requestCloseTab, showHistory } from "./actions";
+import { ClearHistoryDialog } from "./components/ClearHistoryDialog";
 import { CloseTabDialog } from "./components/CloseTabDialog";
 import { ConfirmRunDialog } from "./components/ConfirmRunDialog";
 import { ConnectionDialog } from "./components/ConnectionDialog";
@@ -20,6 +21,7 @@ export function App() {
   const status = useApp((state) => state.status);
   const layout = useApp((state) => state.layout);
   const dialog = useApp((state) => state.dialog);
+  const hasConnections = useApp((state) => state.connections.length > 0);
   const tab = useApp((state) => state.tabs.find((item) => item.id === state.activeTab));
   const environment = useApp(
     (state) => state.connections.find((connection) => connection.id === tab?.connectionId)?.environment,
@@ -32,6 +34,9 @@ export function App() {
       if (event.key === "t") {
         event.preventDefault();
         newConsole();
+      } else if (event.key === "y") {
+        event.preventDefault();
+        showHistory();
       } else if (event.key === "w") {
         event.preventDefault();
         const active = useApp.getState().activeTab;
@@ -68,6 +73,12 @@ export function App() {
             disabled={tab?.kind === "table"}
             onClick={() => setLayout({ results: !layout.results })}
           />
+          <IconButton
+            icon={ClockCounterClockwise}
+            label="Riwayat query (Cmd+Y)"
+            disabled={!hasConnections}
+            onClick={showHistory}
+          />
         </div>
         {layout.tree && (
           <>
@@ -92,6 +103,7 @@ export function App() {
       {dialog?.kind === "closeTab" && <CloseTabDialog id={dialog.id} />}
       {dialog?.kind === "confirmRun" && <ConfirmRunDialog {...dialog} />}
       {dialog?.kind === "submit" && <SubmitDialog tabId={dialog.tabId} />}
+      {dialog?.kind === "clearHistory" && <ClearHistoryDialog connectionId={dialog.connectionId} />}
       {dialog?.kind === "quit" && <QuitDialog />}
     </div>
   );

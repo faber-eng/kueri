@@ -2,6 +2,7 @@ import {
   CaretRight,
   Check,
   CheckCircle,
+  ClockCounterClockwise,
   Copy,
   DownloadSimple,
   Play,
@@ -17,6 +18,7 @@ import { MORE_ROW_LIMIT, cancelRun, copyText, describe, runStatement, setPane } 
 import { formatNumber, formatSeconds } from "../lib/format";
 import type { ConsoleTab, Run } from "../store";
 import { useApp } from "../store";
+import { History } from "./History";
 import { IconButton } from "./IconButton";
 import { ResultGrid, type GridHandle } from "./ResultGrid";
 import { errorOffset, goToError } from "./SqlEditor";
@@ -38,6 +40,10 @@ export function ResultPanel({ tab, height }: { tab: ConsoleTab; height: number }
           <TerminalWindow aria-hidden />
           Output
         </button>
+        <button type="button" aria-pressed={pane === "riwayat"} onClick={() => setPane(tab.id, "riwayat")}>
+          <ClockCounterClockwise aria-hidden />
+          Riwayat
+        </button>
         <span className="gap" />
         {showGrid && run.summary && (
           <>
@@ -56,7 +62,9 @@ export function ResultPanel({ tab, height }: { tab: ConsoleTab; height: number }
           </>
         )}
       </div>
-      {pane === "output" ? (
+      {pane === "riwayat" ? (
+        <History tab={tab} />
+      ) : pane === "output" ? (
         <Output tab={tab} />
       ) : showGrid ? (
         <>

@@ -3,8 +3,8 @@
 use crate::db::Session;
 use crate::error::AppError;
 use crate::model::{
-    CatalogTable, Change, Connection, Console, QueryEvent, QuerySummary, Relation, TableDetails,
-    TransactionState,
+    CatalogTable, Change, Connection, Console, HistoryEntry, QueryEvent, QuerySummary, Relation,
+    TableDetails, TransactionState,
 };
 use crate::secrets;
 use crate::store::Store;
@@ -248,4 +248,30 @@ pub fn save_console(state: State<AppState>, console: Console) -> Result<()> {
 #[tauri::command]
 pub fn delete_console(state: State<AppState>, id: String) -> Result<()> {
     state.store.lock().unwrap().delete_console(&id)
+}
+
+#[tauri::command]
+pub fn list_history(
+    state: State<AppState>,
+    connection_id: Option<String>,
+    search: String,
+) -> Result<Vec<HistoryEntry>> {
+    let store = state.store.lock().unwrap();
+    store.history(connection_id.as_deref(), &search)
+}
+
+#[tauri::command]
+pub fn add_history(state: State<AppState>, entry: HistoryEntry) -> Result<()> {
+    state.store.lock().unwrap().add_history(&entry)
+}
+
+#[tauri::command]
+pub fn delete_history(state: State<AppState>, id: i64) -> Result<()> {
+    state.store.lock().unwrap().delete_history(id)
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<AppState>, connection_id: Option<String>) -> Result<()> {
+    let store = state.store.lock().unwrap();
+    store.clear_history(connection_id.as_deref())
 }

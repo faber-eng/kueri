@@ -39,7 +39,7 @@ export interface ConsoleTab extends Console {
   sessionId: string | null;
   run: Run | null;
   transaction: TransactionState;
-  pane: "hasil" | "output";
+  pane: "hasil" | "output" | "riwayat";
   log: LogEntry[];
 }
 
@@ -88,6 +88,7 @@ export type Dialog =
   | { kind: "closeTab"; id: string }
   | { kind: "confirmRun"; tabId: string; statement: Statement; verb: UnsafeVerb }
   | { kind: "submit"; tabId: string }
+  | { kind: "clearHistory"; connectionId: string | null }
   | { kind: "quit" }
   | null;
 
@@ -120,6 +121,8 @@ interface State {
   selected: string | null;
   dialog: Dialog;
   message: string;
+  /** Berubah setiap kali riwayat query bertambah atau dihapus. */
+  historyVersion: number;
   layout: Layout;
 }
 
@@ -134,6 +137,7 @@ export const useApp = create<State>()(() => ({
   selected: null,
   dialog: null,
   message: "",
+  historyVersion: 0,
   layout: savedLayout(),
 }));
 

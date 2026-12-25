@@ -783,6 +783,84 @@ input[type="checkbox"] {
   color: var(--error);
 }
 
+/* ---------- riwayat ---------- */
+.history {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.history .toolbar input[type="search"] {
+  width: min(320px, 50%);
+  height: 26px;
+}
+.history ul {
+  flex: 1;
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  list-style: none;
+}
+.history li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px 0 12px;
+}
+.history li:hover,
+.history li:focus-within {
+  background: var(--raised);
+}
+.history li > svg {
+  flex: none;
+  color: var(--redup);
+}
+.history li.error > svg {
+  color: var(--error);
+}
+.history .paste {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  height: 26px;
+  padding: 0 4px;
+  background: none;
+  font-family: var(--mono);
+  font-weight: 400;
+  text-align: left;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history .detail,
+.history .origin,
+.history time {
+  flex: none;
+  color: var(--redup);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.history .detail {
+  max-width: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.history .origin {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.history .note {
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--redup);
+  font-size: 12px;
+}
+
 /* ---------- dialog ---------- */
 dialog {
   width: min(520px, calc(100vw - 32px));

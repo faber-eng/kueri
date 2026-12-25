@@ -104,3 +104,15 @@ export interface CatalogTable {
   kind: "table" | "view";
   columns: { name: string; typeName: string; primaryKey: boolean; foreignKey: boolean }[];
 }
+
+/** Satu query yang pernah dijalankan dari console. */
+export interface HistoryEntry {
+  id: number;
+  connectionId: string;
+  sql: string;
+  /** Milidetik sejak 1970. */
+  ranAt: number;
+  status: "ok" | "error" | "cancelled";
+  /** Ringkasan hasil atau pesan error. */
+  detail: string;
+}

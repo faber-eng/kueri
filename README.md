@@ -28,6 +28,7 @@ Saat development, macOS bisa meminta izin Keychain lagi setelah kode Rust beruba
 | `Cmd+W` | Tutup console |
 | `Ctrl+Space` atau `Option+I` | Tampilkan saran autocomplete |
 | `Enter` atau `Tab` di daftar saran | Pakai saran terpilih |
+| `Cmd+Y` | Riwayat query |
 | `Cmd+C` di grid | Salin sel atau baris terpilih |
 | Klik dua kali nama tabel | Buka data tabel |
 | `Enter`, `F2`, atau langsung mengetik | Edit sel terpilih |
@@ -45,7 +46,7 @@ src-tauri/src/
   db/postgres.rs   koneksi, struktur tabel, eksekusi, dan cancel
   db/mysql.rs      hal yang sama untuk MySQL
   db/sql.rs        mengenali jenis statement
-  store.rs         koneksi dan console di SQLite
+  store.rs         koneksi, console, dan riwayat query di SQLite
   secrets.rs       password di Keychain
 src/
   store.ts         state aplikasi

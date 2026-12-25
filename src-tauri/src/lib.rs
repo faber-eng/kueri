@@ -96,6 +96,10 @@ pub fn run() {
             commands::list_consoles,
             commands::save_console,
             commands::delete_console,
+            commands::list_history,
+            commands::add_history,
+            commands::delete_history,
+            commands::clear_history,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan Kueri");

@@ -64,6 +64,30 @@ pub struct Console {
     pub manual: bool,
 }
 
+/// Satu query yang pernah dijalankan dari console.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    /// Diisi oleh database lokal.
+    #[serde(default)]
+    pub id: i64,
+    pub connection_id: String,
+    pub sql: String,
+    /// Milidetik sejak 1970.
+    pub ran_at: i64,
+    pub status: HistoryStatus,
+    /// Ringkasan hasil atau pesan error.
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HistoryStatus {
+    Ok,
+    Error,
+    Cancelled,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TransactionState {

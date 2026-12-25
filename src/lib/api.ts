@@ -6,6 +6,7 @@ import type {
   Change,
   Connection,
   Console,
+  HistoryEntry,
   QueryEvent,
   QuerySummary,
   Relation,
@@ -85,6 +86,13 @@ export const cancelQuery = (sessionId: string) => invoke<void>("cancel_query", {
 export const listConsoles = () => invoke<Console[]>("list_consoles");
 export const saveConsole = (console: Console) => invoke<void>("save_console", { console });
 export const deleteConsole = (id: string) => invoke<void>("delete_console", { id });
+
+/** connectionId null berarti dari semua koneksi. */
+export const listHistory = (connectionId: string | null, search: string) =>
+  invoke<HistoryEntry[]>("list_history", { connectionId, search });
+export const addHistory = (entry: Omit<HistoryEntry, "id">) => invoke<void>("add_history", { entry });
+export const deleteHistory = (id: number) => invoke<void>("delete_history", { id });
+export const clearHistory = (connectionId: string | null) => invoke<void>("clear_history", { connectionId });
 
 /** Command yang gagal melempar AppError. Selain itu dibungkus supaya bentuknya sama. */
 export function toAppError(error: unknown): AppError {

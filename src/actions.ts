@@ -1,11 +1,11 @@
 import { forgetCatalog } from "./catalog";
 import * as api from "./lib/api";
 import { ENGINES, qualifiedName } from "./lib/engines";
-import { missingWhere, statementAt, type Statement } from "./lib/sql";
+import { historyBlocker, missingWhere, statementAt, type Statement } from "./lib/sql";
 import { formatDuration, formatNumber } from "./lib/format";
-import type { AppError, Connection, QuerySummary } from "./lib/types";
+import type { AppError, Connection, HistoryEntry, QuerySummary } from "./lib/types";
 import { countChanges } from "./lib/table";
-import { useApp, type ConsoleTab, type Dialog, type Run, type Tab, type TableTab } from "./store";
+import { setLayout, useApp, type ConsoleTab, type Dialog, type Run, type Tab, type TableTab } from "./store";
 
 export const ROW_LIMIT = 500;
 export const MORE_ROW_LIMIT = 50_000;
@@ -373,6 +373,13 @@ export async function runStatement(tabId: string, target: Statement, limit = ROW
   updateConsole(tabId, { run, pane: "hasil" });
   if (!get().layout.results) set((state) => ({ layout: { ...state.layout, results: true } }));
 
+  const ranAt = Date.now();
+  const remember = (status: HistoryEntry["status"], detail: string) => {
+    const blocker = historyBlocker(target.sql);
+    if (blocker) return log(tabId, true, blocker);
+    void saveHistory({ connectionId: tab.connectionId, sql: target.sql, ranAt, status, detail });
+  };
+
   // Jawaban diabaikan kalau tab sudah ditutup, dibatalkan, atau menjalankan query lain.
   const isCurrent = () => findConsole(tabId)?.run?.id === id;
   const update = (change: Partial<Run>) => {
@@ -394,6 +401,7 @@ export async function runStatement(tabId: string, target: Statement, limit = ROW
       update({ rowCount: run.rows.length });
     });
     if (CHANGES_SCHEMA.test(target.sql)) forgetCatalog(tab.connectionId);
+    remember("ok", describe(summary));
     await refreshTransaction(tabId, sessionId);
     if (!isCurrent()) return;
     update({ status: "done", summary });
@@ -410,8 +418,53 @@ export async function runStatement(tabId: string, target: Statement, limit = ROW
     }
     update({ status: error.kind === "cancelled" ? "cancelled" : "error", error });
     if (error.kind === "connection") dropSession(tabId);
-    log(tabId, false, error.kind === "cancelled" ? "Query dibatalkan." : error.message);
+    const cancelled = error.kind === "cancelled";
+    log(tabId, false, cancelled ? "Query dibatalkan." : error.message);
+    remember(cancelled ? "cancelled" : "error", cancelled ? "Dibatalkan" : error.message);
   }
+}
+
+/* ---------- riwayat ---------- */
+
+const historyChanged = () => set((state) => ({ historyVersion: state.historyVersion + 1 }));
+
+async function saveHistory(entry: Omit<HistoryEntry, "id">) {
+  try {
+    await api.addHistory(entry);
+    historyChanged();
+  } catch {
+    // Koneksinya bisa sudah dihapus sementara query berjalan. Riwayatnya memang tidak perlu lagi.
+    if (findConnection(entry.connectionId)) notify("Query ini gagal disimpan di riwayat.");
+  }
+}
+
+/** Kembalikan pesan error, atau teks kosong kalau berhasil. */
+export async function clearHistory(connectionId: string | null): Promise<string> {
+  try {
+    await api.clearHistory(connectionId);
+  } catch (reason) {
+    return api.toAppError(reason).message;
+  }
+  historyChanged();
+  openDialog(null);
+  notify("Riwayat dihapus.");
+  return "";
+}
+
+/** Riwayat tampil di panel bawah console. Dari tab tabel, pindah ke console koneksi yang sama. */
+export function showHistory() {
+  const { tabs, activeTab } = get();
+  const active = tabs.find((tab) => tab.id === activeTab);
+  let id = active?.kind === "console" ? active.id : undefined;
+  if (!id) {
+    const connectionId = active?.connectionId ?? currentConnectionId();
+    const console = tabs.find((tab) => tab.kind === "console" && tab.connectionId === connectionId);
+    id = console?.id ?? newConsole(connectionId) ?? undefined;
+  }
+  if (!id) return;
+  activateTab(id);
+  setPane(id, "riwayat");
+  setLayout({ results: true });
 }
 
 async function refreshTransaction(tabId: string, sessionId: string) {
