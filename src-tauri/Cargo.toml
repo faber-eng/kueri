@@ -1,0 +1,33 @@
+[package]
+name = "kueri"
+version = "0.1.0"
+description = "Database management tool untuk pemakaian pribadi"
+edition = "2024"
+
+[lib]
+name = "kueri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
+futures-util = "0.3"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+# PostgreSQL. TLS memakai Security framework bawaan macOS lewat native-tls.
+tokio-postgres = "0.7"
+postgres-native-tls = "0.5"
+native-tls = "0.2"
+# Penyimpanan lokal dan Keychain
+rusqlite = { version = "0.44", features = ["bundled"] }
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

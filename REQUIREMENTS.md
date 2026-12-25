@@ -1,0 +1,148 @@
+# Kueri: Requirements
+
+Database management tool desktop untuk pemakaian pribadi, dengan UI dan alur kerja yang mengacu ke DataGrip.
+
+## Tujuan
+
+- Menggantikan DataGrip dan DBeaver untuk kebutuhan sehari-hari tanpa biaya lisensi.
+- Belajar cara kerja database tool: system catalog, session, transaksi, cancel query, dan autocomplete.
+
+## Scope
+
+**Database:** PostgreSQL dan MySQL.
+
+**Di luar scope:** user management, backup/restore, database lain, kolaborasi, dan plugin.
+
+## Acuan UI
+
+```
+┌──────────────────────────────────────────────────────┐
+│ toolbar: koneksi · schema · Tx: Auto/Manual · Run    │
+├──────────────┬───────────────────────────────────────┤
+│ Database     │ console.sql │ users │ orders          │
+│ Explorer     │ SELECT * FROM users                   │
+│  ▾ local-pg  │ WHERE ...                             │
+│   ▾ public   ├───────────────────────────────────────┤
+│    ▸ users   │ Services: Output │ Result 1 │ Result 2│
+│    ▸ orders  │ grid + filter WHERE / ORDER BY        │
+├──────────────┴───────────────────────────────────────┤
+│ status: koneksi · durasi query · jumlah baris        │
+└──────────────────────────────────────────────────────┘
+```
+
+Prinsip:
+
+- **Keyboard-first:** aksi utama bisa dilakukan tanpa mouse.
+- **Padat:** font kecil, baris rapat, panel bisa di-resize dan disembunyikan.
+- **Edit ditampung dulu:** perubahan data ditandai di grid, lalu di-submit sekaligus dengan preview SQL.
+
+## v0.1: Bisa query (PostgreSQL)
+
+### Koneksi
+- [x] Tambah, edit, dan hapus koneksi
+- [x] Test connection
+- [x] Dukungan SSL
+- [x] Label warna per koneksi
+- [x] Password disimpan di Keychain
+
+### Database Explorer
+- [x] Tree schema → tabel/view → kolom, key, index
+- [x] Isi node di-load saat node dibuka
+- [x] Refresh
+
+### SQL console
+- [x] Multi-tab
+- [x] Syntax highlight
+- [x] `Cmd+Enter` menjalankan statement di posisi kursor
+- [x] Isi tab tersimpan otomatis
+
+### Eksekusi query
+- [x] Satu session per console
+- [x] Cancel query
+- [x] Tampilkan durasi dan jumlah baris
+- [x] Tampilkan pesan dan posisi error
+
+### Result grid
+- [x] Scroll virtual
+- [x] Default maksimal 500 baris, dengan penanda jika hasil terpotong
+- [x] `NULL` dibedakan dari string kosong
+- [x] Copy sel dan baris
+
+### Layout
+- [x] Panel bisa di-resize dan disembunyikan
+- [x] Dark theme ala DataGrip
+
+**Selesai jika:** bisa connect ke PostgreSQL, melihat daftar tabel, menulis query, dan melihat hasilnya di grid.
+
+## v0.2: Bisa menggantikan DBeaver
+
+### MySQL
+- [ ] Semua fitur v0.1 jalan di MySQL
+- [ ] Tidak ada logika khusus MySQL di UI
+
+### Data editor
+- [ ] Filter `WHERE` dan `ORDER BY` di atas grid
+- [ ] Pagination
+- [ ] Edit, tambah, dan hapus baris
+- [ ] Preview SQL sebelum submit
+- [ ] Submit dalam satu transaksi
+- [ ] Tabel tanpa primary key menjadi read-only
+
+### Transaksi
+- [ ] Mode Auto/Manual
+- [ ] Tombol commit dan rollback
+- [ ] Peringatan saat menutup tab yang belum commit
+
+### Mode aman
+- [x] Koneksi read-only di level session (selesai di v0.1)
+- [ ] Konfirmasi untuk `UPDATE`/`DELETE` tanpa `WHERE`
+
+### Produktivitas
+- [ ] Autocomplete tabel, kolom, dan alias
+- [ ] Query history
+- [ ] Export CSV, JSON, dan SQL
+
+**Selesai jika:** pekerjaan harian di PostgreSQL dan MySQL bisa dilakukan tanpa membuka DBeaver.
+
+## v0.3: Nyaman seperti DataGrip
+
+- [ ] SSH tunnel
+- [ ] Search everywhere (`Shift` dua kali)
+- [ ] Navigasi foreign key dari baris ke data terkait
+- [ ] Lihat DDL
+- [ ] Visualisasi `EXPLAIN`
+- [ ] Import CSV
+- [ ] ERD
+
+## Requirement teknis
+
+- **Performa:** UI tetap responsif saat query berjalan. Hasil dikirim bertahap lewat Tauri Channel.
+- **Presisi:** `bigint`, `numeric`, dan `timestamp` dikirim ke UI sebagai string.
+- **Keamanan:** password tidak pernah masuk log, file config, atau dikirim balik ke UI.
+- **Arsitektur:** UI hanya mengenal satu interface driver. Perbedaan PostgreSQL dan MySQL ditangani di driver masing-masing.
+- **Kode Rust:** sederhana dan mudah diikuti, dengan penjelasan di bagian yang penting.
+
+## Stack
+
+| Kebutuhan | Pilihan |
+|---|---|
+| Framework desktop | Tauri 2 |
+| UI | React + TypeScript |
+| SQL editor | CodeMirror 6 |
+| Result grid | Komponen sendiri, `src/components/ResultGrid.tsx` |
+| Panel dan tab | Komponen sendiri. dockview dipertimbangkan lagi kalau butuh split atau drag antar panel |
+| Ikon | Phosphor |
+| Driver PostgreSQL | `tokio-postgres`, TLS lewat `native-tls` |
+| Driver MySQL | `mysql_async` |
+| Penyimpanan lokal | SQLite (`rusqlite`) |
+| Keychain | `keyring` |
+| SSH tunnel | `russh` |
+
+## Keputusan desain
+
+- **Tauri, bukan Electron:** app lebih kecil dan ringan. Konsekuensinya, backend ditulis di Rust.
+- **Hasil query lewat text protocol:** nilai datang sebagai teks, jadi tidak perlu decode tiap tipe data. Metadata kolom dipakai untuk format tampilan dan menentukan apakah hasil bisa diedit.
+- **PostgreSQL dulu, lalu MySQL:** MySQL menjadi ujian apakah interface driver sudah benar.
+- **Result grid ditulis sendiri:** Glide Data Grid versi stabil belum mendukung React 19, dan grid baca dengan tinggi baris tetap cukup sederhana.
+- **Hasil yang dipotong:** server hanya disuruh berhenti kalau statement-nya pasti membaca saja dan tidak sedang di dalam transaksi. Selain itu, statement dibiarkan selesai supaya `INSERT ... RETURNING` tidak ikut batal.
+- **Mode read-only ditegakkan server** lewat `default_transaction_read_only`. Ini pagar untuk salah ketik, karena masih bisa dimatikan dengan `SET`. Untuk production, tetap pakai user database yang memang read-only.

@@ -1,0 +1,311 @@
+//! Tes terhadap server PostgreSQL sungguhan. Cara menjalankannya ada di README.
+//! Setiap tes memakai schema atau tabel sementara, jadi database-nya tidak berubah.
+
+use kueri_lib::db::Session;
+use kueri_lib::error::ErrorKind;
+use kueri_lib::model::*;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+fn env(name: &str, default: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| default.to_string())
+}
+
+fn connection() -> Connection {
+    Connection {
+        id: String::new(),
+        name: "tes".into(),
+        host: env("KUERI_TEST_HOST", "localhost"),
+        port: env("KUERI_TEST_PORT", "5432").parse().unwrap(),
+        user: env("KUERI_TEST_USER", "postgres"),
+        database: env("KUERI_TEST_DB", "postgres"),
+        ssl_mode: SslMode::Prefer,
+        ca_path: None,
+        environment: Environment::Lokal,
+        read_only: false,
+    }
+}
+
+async fn session() -> Session {
+    connect(&connection()).await.unwrap()
+}
+
+async fn connect(connection: &Connection) -> Result<Session, kueri_lib::error::AppError> {
+    let password = std::env::var("KUERI_TEST_PASSWORD").ok();
+    Session::connect(connection, password.as_deref()).await
+}
+
+async fn run(
+    session: &Session,
+    sql: &str,
+    limit: usize,
+) -> (Vec<ResultColumn>, Vec<Row>, QuerySummary) {
+    let (mut columns, mut rows) = (Vec::new(), Vec::new());
+    let summary = session
+        .run(sql, limit, |event| match event {
+            QueryEvent::Columns { columns: c } => columns = c,
+            QueryEvent::Rows { rows: r } => rows.extend(r),
+        })
+        .await
+        .unwrap();
+    (columns, rows, summary)
+}
+
+async fn error(session: &Session, sql: &str) -> kueri_lib::error::AppError {
+    session.run(sql, 500, |_| {}).await.unwrap_err()
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn nilai_tidak_kehilangan_presisi() {
+    let sql = "SELECT 9223372036854775807::bigint AS besar, 0.10::numeric(12,2) AS uang,
+               '2026-12-25 09:10:11.123456'::timestamp AS waktu, NULL::text AS kosong, '' AS hampa,
+               ARRAY[1,2] AS daftar, '{\"a\": 1}'::jsonb AS json";
+    let (columns, rows, summary) = run(&session().await, sql, 500).await;
+    let row: Vec<Option<&str>> = rows[0].iter().map(Option::as_deref).collect();
+    assert_eq!(
+        row,
+        [
+            Some("9223372036854775807"),
+            Some("0.10"),
+            Some("2026-12-25 09:10:11.123456"),
+            None,
+            Some(""),
+            Some("{1,2}"),
+            Some("{\"a\": 1}")
+        ]
+    );
+    assert_eq!(
+        (columns[0].type_name.as_str(), columns[0].numeric),
+        ("bigint", true)
+    );
+    assert_eq!((summary.row_count, summary.truncated), (1, false));
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn hasil_besar_dipotong_dan_session_tetap_bisa_dipakai() {
+    let session = session().await;
+    let started = Instant::now();
+    let (_, rows, summary) = run(&session, "SELECT * FROM generate_series(1, 50000000)", 500).await;
+    assert_eq!(rows.len(), 500);
+    assert!(summary.truncated && summary.can_load_more);
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "sisa baris seharusnya tidak diambil semua"
+    );
+    assert_eq!(
+        run(&session, "SELECT 1", 500).await.1,
+        vec![vec![Some("1".to_string())]]
+    );
+    // Tepat di batas berarti tidak terpotong.
+    assert!(
+        !run(&session, "SELECT * FROM generate_series(1, 500)", 500)
+            .await
+            .2
+            .truncated
+    );
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn insert_returning_yang_terpotong_tetap_tersimpan() {
+    let session = session().await;
+    run(&session, "CREATE TEMP TABLE t (id int)", 500).await;
+    let (_, rows, summary) = run(
+        &session,
+        "INSERT INTO t SELECT * FROM generate_series(1, 1200) RETURNING id",
+        500,
+    )
+    .await;
+    assert_eq!(
+        (rows.len(), summary.truncated, summary.can_load_more),
+        (500, true, false)
+    );
+    assert_eq!(summary.affected, Some(1200));
+    assert_eq!(
+        run(&session, "SELECT count(*) FROM t", 500).await.1[0][0].as_deref(),
+        Some("1200")
+    );
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn hasil_terpotong_tidak_menggagalkan_transaksi() {
+    let session = session().await;
+    run(&session, "BEGIN", 500).await;
+    run(&session, "CREATE TEMP TABLE t AS SELECT 7 AS n", 500).await;
+    assert!(
+        run(&session, "SELECT * FROM generate_series(1, 5000)", 500)
+            .await
+            .2
+            .truncated
+    );
+    assert_eq!(
+        run(&session, "SELECT n FROM t", 500).await.1[0][0].as_deref(),
+        Some("7")
+    );
+    run(&session, "ROLLBACK", 500).await;
+    assert_eq!(
+        error(&session, "SELECT n FROM t").await.code.as_deref(),
+        Some("42P01")
+    );
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn cancel_menghentikan_query() {
+    let session = Arc::new(session().await);
+    let running = session.clone();
+    let task = tokio::spawn(async move { running.run("SELECT pg_sleep(30)", 500, |_| {}).await });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    // Session yang sibuk menolak query kedua, bukan mengantrekannya diam-diam.
+    assert_eq!(error(&session, "SELECT 1").await.kind, ErrorKind::App);
+    let started = Instant::now();
+    session.cancel().await.unwrap();
+    assert_eq!(task.await.unwrap().unwrap_err().kind, ErrorKind::Cancelled);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(run(&session, "SELECT 1", 500).await.2.row_count, 1);
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn error_menyebut_posisi() {
+    let sql = "SELECT totl FROM (SELECT 1 AS total) t";
+    let error = error(&session().await, sql).await;
+    assert_eq!(error.kind, ErrorKind::Database);
+    assert_eq!(error.position, Some(7));
+    assert!(error.message.contains("totl"));
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn notice_ikut_dikirim() {
+    let (columns, _, summary) = run(
+        &session().await,
+        "DO $$ BEGIN RAISE NOTICE 'halo; dunia'; END $$",
+        500,
+    )
+    .await;
+    assert!(columns.is_empty());
+    assert_eq!(summary.notices, ["NOTICE: halo; dunia"]);
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn read_only_ditegakkan_server() {
+    let session = connect(&Connection {
+        read_only: true,
+        ..connection()
+    })
+    .await
+    .unwrap();
+    let error = error(&session, "CREATE TABLE seharusnya_gagal (id int)").await;
+    assert_eq!(error.code.as_deref(), Some("25006"));
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn port_salah_menghasilkan_error_koneksi() {
+    let error = connect(&Connection {
+        port: 1,
+        ..connection()
+    })
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(error.kind, ErrorKind::Connection);
+    assert!(
+        error.message.to_lowercase().contains("refused"),
+        "{}",
+        error.message
+    );
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn struktur_tabel_terbaca() {
+    let session = session().await;
+    let schema = "kueri_tes_struktur";
+    run(
+        &session,
+        &format!("DROP SCHEMA IF EXISTS {schema} CASCADE"),
+        1,
+    )
+    .await;
+    run(&session, &format!("CREATE SCHEMA {schema}"), 1).await;
+    for sql in [
+        "CREATE TABLE {s}.induk (id bigint PRIMARY KEY, nama varchar(40) NOT NULL UNIQUE)",
+        "CREATE TABLE {s}.\"Anak Aneh\" (id int PRIMARY KEY, induk_id bigint REFERENCES {s}.induk, total numeric(12,2))",
+        "CREATE VIEW {s}.ringkas AS SELECT id FROM {s}.induk",
+    ] {
+        run(&session, &sql.replace("{s}", schema), 1).await;
+    }
+
+    assert!(
+        session
+            .schemas()
+            .await
+            .unwrap()
+            .contains(&schema.to_string())
+    );
+    let relations = session.relations(schema).await.unwrap();
+    let names: Vec<_> = relations
+        .iter()
+        .map(|r| (r.name.as_str(), r.kind))
+        .collect();
+    assert_eq!(names.last(), Some(&("ringkas", RelationKind::View)));
+    assert_eq!(names.len(), 3);
+
+    let details = session.table_details(schema, "Anak Aneh").await.unwrap();
+    assert_eq!(details.columns[2].type_name, "numeric(12,2)");
+    assert!(details.columns[0].primary_key && details.columns[1].foreign_key);
+    assert!(
+        details
+            .keys
+            .iter()
+            .any(|key| key.foreign && key.definition.contains("REFERENCES"))
+    );
+    assert_eq!(details.indexes.len(), 1);
+    run(&session, &format!("DROP SCHEMA {schema} CASCADE"), 1).await;
+}
+
+/// KUERI_TEST_CA berisi file sertifikat milik server tes.
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL dengan SSL"]
+async fn sertifikat_diperiksa_sesuai_mode_ssl() {
+    let Ok(ca) = std::env::var("KUERI_TEST_CA") else {
+        eprintln!("dilewati: KUERI_TEST_CA belum diisi");
+        return;
+    };
+    let with = |ssl_mode, ca_path: Option<&str>, host: &str| Connection {
+        ssl_mode,
+        ca_path: ca_path.map(str::to_string),
+        host: host.into(),
+        ..connection()
+    };
+    let session = connect(&with(SslMode::Require, None, "localhost"))
+        .await
+        .unwrap();
+    let ssl = "SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()";
+    assert_eq!(run(&session, ssl, 1).await.1[0][0].as_deref(), Some("t"));
+
+    // Sertifikat buatan sendiri ditolak, kecuali penerbitnya dipercaya.
+    assert!(
+        connect(&with(SslMode::VerifyFull, None, "localhost"))
+            .await
+            .is_err()
+    );
+    connect(&with(SslMode::VerifyFull, Some(&ca), "localhost"))
+        .await
+        .unwrap();
+    // Nama host di sertifikat adalah localhost, bukan 127.0.0.1.
+    assert!(
+        connect(&with(SslMode::VerifyFull, Some(&ca), "127.0.0.1"))
+            .await
+            .is_err()
+    );
+    connect(&with(SslMode::VerifyCa, Some(&ca), "127.0.0.1"))
+        .await
+        .unwrap();
+}

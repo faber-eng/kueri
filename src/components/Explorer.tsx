@@ -1,0 +1,220 @@
+import {
+  ArrowClockwise,
+  CaretRight,
+  Columns,
+  Database,
+  Eye,
+  FolderSimple,
+  Key,
+  LinkSimple,
+  ListNumbers,
+  LockSimple,
+  PencilSimple,
+  Play,
+  Plug,
+  Plus,
+  Table,
+  TerminalWindow,
+  type Icon,
+} from "@phosphor-icons/react";
+import type { ReactNode } from "react";
+import { loadNode, newConsole, nodeKey, openDialog, previewTable, refreshExplorer, toggleNode } from "../actions";
+import type { Connection, Relation, TableDetails } from "../lib/types";
+import { useApp } from "../store";
+import { IconButton } from "./IconButton";
+
+export function Explorer({ width }: { width: number }) {
+  const connections = useApp((state) => state.connections);
+  const ready = useApp((state) => state.status === "ready");
+  return (
+    <aside className="explorer" style={{ width }} aria-label="Database explorer">
+      <div className="heading">
+        <h1>Database</h1>
+        <IconButton icon={Plus} label="Tambah koneksi" onClick={() => openDialog({ kind: "connection", id: null })} />
+        <IconButton
+          icon={TerminalWindow}
+          label="Console baru (Cmd+T)"
+          disabled={!connections.length}
+          onClick={() => newConsole()}
+        />
+        <IconButton
+          icon={ArrowClockwise}
+          label="Muat ulang schema"
+          disabled={!connections.length}
+          onClick={refreshExplorer}
+        />
+      </div>
+      <div className="tree">
+        {connections.map((connection) => (
+          <ConnectionNode key={connection.id} connection={connection} />
+        ))}
+        {ready && !connections.length && (
+          <div className="message">
+            <Plug className="big" aria-hidden />
+            <p>Belum ada koneksi.</p>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function ConnectionNode({ connection }: { connection: Connection }) {
+  const path = [connection.id];
+  return (
+    <Branch
+      path={path}
+      icon={Database}
+      label={connection.name}
+      environment={connection.environment}
+      extra={
+        <>
+          {connection.readOnly && (
+            <span className="lock" title="Read-only">
+              <LockSimple aria-label="Read-only" />
+            </span>
+          )}
+          <IconButton
+            icon={PencilSimple}
+            label={`Edit koneksi ${connection.name}`}
+            className="hover"
+            onClick={() => openDialog({ kind: "connection", id: connection.id })}
+          />
+        </>
+      }
+    >
+      <Loaded path={path} empty="Tidak ada schema yang bisa dibaca.">
+        {(schemas: string[]) => schemas.map((schema) => <SchemaNode key={schema} path={[...path, schema]} />)}
+      </Loaded>
+    </Branch>
+  );
+}
+
+function SchemaNode({ path }: { path: string[] }) {
+  return (
+    <Branch path={path} icon={FolderSimple} label={path[1]}>
+      <Loaded path={path} empty="Schema ini belum punya tabel.">
+        {(relations: Relation[]) =>
+          relations.map((relation) => (
+            <RelationNode key={relation.name} path={[...path, relation.name]} relation={relation} />
+          ))
+        }
+      </Loaded>
+    </Branch>
+  );
+}
+
+function RelationNode({ path, relation }: { path: string[]; relation: Relation }) {
+  const [connectionId, schema, name] = path;
+  return (
+    <Branch
+      path={path}
+      icon={relation.kind === "view" ? Eye : Table}
+      label={name}
+      extra={
+        <IconButton
+          icon={Play}
+          label={`Lihat isi ${name} di console baru`}
+          className="hover"
+          onClick={() => previewTable(connectionId, schema, name)}
+        />
+      }
+    >
+      <Loaded path={path}>
+        {(details: TableDetails) => (
+          <>
+            <Group path={[...path, "kolom"]} count={details.columns.length}>
+              {details.columns.map((column) => (
+                <Leaf
+                  key={column.name}
+                  icon={column.primaryKey ? Key : column.foreignKey ? LinkSimple : Columns}
+                  label={column.name}
+                  note={column.typeName}
+                  title={`${column.name} ${column.typeName}${column.nullable ? "" : " NOT NULL"}`}
+                />
+              ))}
+            </Group>
+            <Group path={[...path, "key"]} count={details.keys.length}>
+              {details.keys.map((key) => (
+                <Leaf key={key.name} icon={key.foreign ? LinkSimple : Key} label={key.name} title={key.definition} />
+              ))}
+            </Group>
+            <Group path={[...path, "index"]} count={details.indexes.length}>
+              {details.indexes.map((index) => (
+                <Leaf key={index.name} icon={ListNumbers} label={index.name} title={index.definition} />
+              ))}
+            </Group>
+          </>
+        )}
+      </Loaded>
+    </Branch>
+  );
+}
+
+function Group({ path, count, children }: { path: string[]; count: number; children: ReactNode }) {
+  if (!count) return null;
+  return (
+    <Branch path={path} icon={FolderSimple} label={path[3]} note={String(count)}>
+      {children}
+    </Branch>
+  );
+}
+
+interface BranchProps {
+  path: string[];
+  icon: Icon;
+  label: string;
+  note?: string;
+  environment?: string;
+  extra?: ReactNode;
+  children: ReactNode;
+}
+
+function Branch({ path, icon: Glyph, label, note, environment, extra, children }: BranchProps) {
+  const key = nodeKey(path);
+  const open = useApp((state) => state.expanded[key] ?? false);
+  const selected = useApp((state) => state.selected === key);
+  return (
+    <>
+      <div className={selected ? "row selected" : "row"} data-env={environment}>
+        <button type="button" className="toggle" aria-expanded={open} title={label} onClick={() => toggleNode(path)}>
+          <CaretRight className="caret" aria-hidden />
+          <Glyph className={environment ? "conn" : undefined} aria-hidden />
+          <span>{label}</span>
+          {note && <small>{note}</small>}
+        </button>
+        {extra}
+      </div>
+      {open && <div className="branch">{children}</div>}
+    </>
+  );
+}
+
+function Leaf({ icon: Glyph, label, note, title }: { icon: Icon; label: string; note?: string; title: string }) {
+  return (
+    <div className="row leaf" title={title}>
+      <Glyph aria-hidden />
+      <span>{label}</span>
+      {note && <small>{note}</small>}
+    </div>
+  );
+}
+
+/** Menampilkan kondisi memuat, error, kosong, atau isi dari satu node. */
+function Loaded<T>({ path, empty, children }: { path: string[]; empty?: string; children: (data: T) => ReactNode }) {
+  const node = useApp((state) => state.nodes[nodeKey(path)]);
+  if (!node || node.status === "loading") return <div className="row leaf dim">Memuat…</div>;
+  if (node.status === "error") {
+    return (
+      <div className="failed" role="alert">
+        <p>{node.error.message}</p>
+        <button type="button" className="bordered" onClick={() => void loadNode(path)}>
+          <ArrowClockwise aria-hidden />
+          Coba lagi
+        </button>
+      </div>
+    );
+  }
+  if (empty && Array.isArray(node.data) && !node.data.length) return <div className="row leaf dim">{empty}</div>;
+  return children(node.data as T);
+}

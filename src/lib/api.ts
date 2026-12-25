@@ -1,0 +1,69 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type {
+  AppError,
+  Connection,
+  Console,
+  QueryEvent,
+  QuerySummary,
+  Relation,
+  TableDetails,
+} from "./types";
+
+export const listConnections = () => invoke<Connection[]>("list_connections");
+/** password null berarti password yang tersimpan tidak diubah. */
+export const saveConnection = (connection: Connection, password: string | null) =>
+  invoke<Connection>("save_connection", { connection, password });
+export const deleteConnection = (id: string) => invoke<void>("delete_connection", { id });
+export const testConnection = (connection: Connection, password: string | null) =>
+  invoke<string>("test_connection", { connection, password });
+
+export const openSession = (connectionId: string) => invoke<string>("open_session", { connectionId });
+export const closeSession = (sessionId: string) => invoke<void>("close_session", { sessionId });
+
+export const listSchemas = (sessionId: string) => invoke<string[]>("list_schemas", { sessionId });
+export const listRelations = (sessionId: string, schema: string) =>
+  invoke<Relation[]>("list_relations", { sessionId, schema });
+export const tableDetails = (sessionId: string, schema: string, table: string) =>
+  invoke<TableDetails>("table_details", { sessionId, schema, table });
+
+export async function runQuery(
+  sessionId: string,
+  sql: string,
+  limit: number,
+  onEvent: (event: QueryEvent) => void,
+): Promise<QuerySummary> {
+  // Channel dan jawaban command lewat jalur berbeda, jadi ringkasan bisa tiba sebelum baris terakhir.
+  // Hitung yang sudah diterima, dan anggap selesai setelah jumlahnya cocok.
+  let columns = 0;
+  let rows = 0;
+  let check = () => {};
+  const channel = new Channel<QueryEvent>();
+  channel.onmessage = (event) => {
+    onEvent(event);
+    if (event.type === "columns") columns = event.columns.length;
+    else rows += event.rows.length;
+    check();
+  };
+  const summary = await invoke<QuerySummary>("run_query", { sessionId, sql, limit, onEvent: channel });
+  await new Promise<void>((resolve) => {
+    check = () => {
+      if (columns === summary.columnCount && rows === summary.rowCount) resolve();
+    };
+    check();
+  });
+  return summary;
+}
+export const cancelQuery = (sessionId: string) => invoke<void>("cancel_query", { sessionId });
+
+export const listConsoles = () => invoke<Console[]>("list_consoles");
+export const saveConsole = (console: Console) => invoke<void>("save_console", { console });
+export const deleteConsole = (id: string) => invoke<void>("delete_console", { id });
+
+/** Command yang gagal melempar AppError. Selain itu dibungkus supaya bentuknya sama. */
+export function toAppError(error: unknown): AppError {
+  if (typeof error === "object" && error !== null && "kind" in error && "message" in error) {
+    return error as AppError;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return { kind: "app", message, detail: null, hint: null, code: null, position: null };
+}

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arah desain Kueri</title>
+<meta name="claude:search" content="Interactive design mockup for Kueri, a desktop SQL client for PostgreSQL and MySQL with a dark DataGrip-style layout. Step through every screen from the requirements: adding a connection, database explorer, SQL console, result grid, data editing, transactions, export, explain and ER diagram. Followed by palette, icon and typography specs. Also known as: database IDE prototype, design system draft.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<header>
+<h1>Desain Kueri, dari koneksi sampai diagram relasi</h1>
+<p>Setiap requirement punya layarnya. Pilih dari daftar, atau langsung pakai aplikasinya: tombol, tree, editor, dan grid semuanya berfungsi dengan data contoh.</p>
+</header>
+<main>
+<div class="stage">
+<nav class="tour" id="tour" aria-label="Layar per requirement"></nav>
+<div>
+<div class="app" id="app">
+<div class="body" id="body">
+<div class="rail" id="rail" role="toolbar" aria-label="Panel" aria-orientation="vertical"></div>
+<div class="side"><div class="hd" id="sideh"></div><div class="tree" id="tree"></div></div>
+<div class="sepv" role="separator" aria-label="Lebar explorer" aria-orientation="vertical" tabindex="0" data-sep="v"></div>
+<div class="work"><div class="tabs" id="tabs"></div><div class="main" id="main"></div></div>
+</div>
+<div class="foot"><b id="fb"></b><span id="ft" style="gap:18px"></span><span id="say" role="status"></span></div>
+</div>
+<p class="note">Data, nama, dan durasi di sini contoh. Tidak ada yang dikirim atau disimpan, jadi jangan isi password asli. Pintasan: Cmd+Enter menjalankan query, Shift dua kali membuka pencarian, Enter di sel grid untuk mengedit.</p>
+</div>
+</div>
+
+<section>
+<h2>Warna koneksi</h2>
+<p class="lead">Koneksi yang aktif mewarnai tombol utama, kursor editor, garis tab, dan status bar. Di explorer, ikon tiap koneksi memakai warnanya sendiri. Nama lingkungan selalu tertulis, jadi artinya tidak bergantung pada warna saja.</p>
+<div class="sw c3 e" id="swc"></div>
+<h2>Permukaan</h2>
+<p class="lead">Abu-abu dengan sedikit hijau, supaya teal, kuning, dan merah sama-sama jelas di atasnya. Angka kontras dihitung terhadap teks utama #DCE1DD.</p>
+<div class="sw c5" id="swn"></div>
+<h2>Perubahan data</h2>
+<p class="lead">Perubahan ditampung di grid sampai di-submit. Setiap jenis punya warna dan tanda di nomor baris.</p>
+<div class="sw c3 q" id="swe"></div>
+<h2>Sintaks SQL</h2>
+<p class="lead">Keyword dibedakan dengan huruf tebal. Warna dipakai untuk nilai literal dan fungsi, dan sengaja lebih redup dari warna koneksi. Angka kontras dihitung terhadap latar editor.</p>
+<div class="sw c5" id="sws"></div>
+</section>
+
+<section>
+<h2>Ikon</h2>
+<p class="lead">Phosphor, tebal regular, 16px. Dipilih karena punya bentuk khusus untuk tabel, kolom, key, dan koneksi, serta tetap terbaca di baris 24px. Satu arti memakai satu ikon di seluruh aplikasi. Tombol yang hanya berisi ikon selalu punya tooltip.</p>
+<ul class="ics" id="ics"></ul>
+</section>
+
+<section>
+<h2>Tipografi</h2>
+<p class="lead">IBM Plex, karena SQL lahir di IBM pada 1974 dengan nama SEQUEL. Font ini open source, dan versi Sans serta Mono-nya satu keluarga.</p>
+<div class="two">
+<div><p class="big1">orders, customers</p><h3>IBM Plex Sans</h3><p class="lead">Untuk tree, toolbar, dialog, dan pesan. Ukuran 13px, tebal 400 dan 600.</p></div>
+<div><p class="big1 mono">0O 1lI 8B {} &lt;&gt;</p><h3>IBM Plex Mono</h3><p class="lead">Untuk editor dan grid. Ukuran 13px. Angka nol dan huruf O mudah dibedakan.</p></div>
+</div>
+</section>
+
+<section class="two">
+<div>
+<h2>Ukuran dan bentuk</h2>
+<dl>
+<dt>Baris tree dan grid</dt><dd>24px, padat tapi masih mudah diklik</dd>
+<dt>Baris editor</dt><dd>22px</dd>
+<dt>Tombol</dt><dd>26px di toolbar, 30px di dialog</dd>
+<dt>Sudut</dt><dd>0 untuk panel, 4px untuk kontrol, 6px untuk dialog</dd>
+<dt>Bayangan</dt><dd>hanya dialog dan saran autocomplete, karena keduanya memang melayang</dd>
+<dt>Gerak</dt><dd>tidak ada animasi. Query yang berjalan menampilkan penghitung waktu</dd>
+<dt>Fokus keyboard</dt><dd>garis putih 2px, sama di semua koneksi</dd>
+</dl>
+</div>
+<div>
+<h2>Dibanding DataGrip</h2>
+<h3>Tetap sama</h3>
+<p class="lead">Explorer di kiri, console di tengah, hasil di bawah, filter WHERE dan ORDER BY di atas grid, dan perubahan data ditampung dulu sebelum di-submit.</p>
+<h3>Sengaja beda</h3>
+<p class="lead">Aksen biru diganti warna koneksi, keyword tidak berwarna, dan toolbar hanya berisi aksi untuk tab yang sedang dibuka.</p>
+<h3>Tema terang</h3>
+<p class="lead">Belum masuk v0.1. Semua warna disimpan sebagai token, jadi bisa ditambahkan tanpa mengubah komponen.</p>
+</div>
+</section>
+</main>
+<dialog id="dlg" aria-labelledby="dt"></dialog>
+<script src="icons.js"></script>
+<script src="mockup.js"></script>
+</body>
+</html>

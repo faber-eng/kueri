@@ -1,0 +1,73 @@
+// Bentuk data yang dikirim backend. Pasangannya ada di src-tauri/src/model.rs dan error.rs.
+
+export type SslMode = "disable" | "prefer" | "require" | "verify-ca" | "verify-full";
+export type Environment = "lokal" | "staging" | "prod";
+
+export interface Connection {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  user: string;
+  database: string;
+  sslMode: SslMode;
+  caPath: string | null;
+  environment: Environment;
+  readOnly: boolean;
+}
+
+export interface Console {
+  id: string;
+  connectionId: string;
+  name: string;
+  content: string;
+  position: number;
+}
+
+export interface Relation {
+  name: string;
+  kind: "table" | "view";
+}
+
+export interface TableDetails {
+  columns: { name: string; typeName: string; nullable: boolean; primaryKey: boolean; foreignKey: boolean }[];
+  keys: { name: string; foreign: boolean; definition: string }[];
+  indexes: { name: string; definition: string }[];
+}
+
+export interface ResultColumn {
+  name: string;
+  typeName: string;
+  numeric: boolean;
+}
+
+/** Nilai selalu teks supaya bigint dan numeric tidak kehilangan presisi. null berarti NULL. */
+export type Row = (string | null)[];
+
+export type QueryEvent = { type: "columns"; columns: ResultColumn[] } | { type: "rows"; rows: Row[] };
+
+export interface QuerySummary {
+  elapsedMs: number;
+  /** 0 untuk statement tanpa hasil, misalnya UPDATE. */
+  columnCount: number;
+  rowCount: number;
+  affected: number | null;
+  truncated: boolean;
+  canLoadMore: boolean;
+  notices: string[];
+}
+
+export interface AppError {
+  kind: "database" | "connection" | "cancelled" | "app";
+  message: string;
+  detail: string | null;
+  hint: string | null;
+  code: string | null;
+  position: number | null;
+}
+
+export const ENVIRONMENTS: Record<Environment, string> = {
+  lokal: "Lokal",
+  staging: "Staging",
+  prod: "Production",
+};

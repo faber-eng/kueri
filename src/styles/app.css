@@ -1,0 +1,780 @@
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--panel);
+  color: var(--teks);
+  font: 13px/20px var(--sans);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+p {
+  margin: 0;
+}
+svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+::placeholder {
+  color: var(--comment);
+  opacity: 1;
+}
+:focus-visible {
+  outline: 2px solid var(--teks);
+  outline-offset: 1px;
+}
+.mono {
+  font-family: var(--mono);
+}
+.dim {
+  color: var(--redup);
+}
+.gap {
+  flex: 1;
+}
+.conn {
+  color: var(--conn);
+}
+
+/* ---------- kontrol ---------- */
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button,
+select,
+input[type="radio"],
+input[type="checkbox"],
+.segments label,
+.check {
+  cursor: pointer;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  white-space: nowrap;
+}
+button:hover {
+  background: var(--raised);
+}
+button:active,
+button[aria-pressed="true"] {
+  background: var(--select);
+}
+button.icon {
+  width: 26px;
+  padding: 0;
+}
+button.bordered {
+  border-color: var(--ctl);
+}
+button.primary {
+  background: var(--conn);
+  border-color: var(--conn);
+  color: var(--editor);
+  font-weight: 600;
+}
+button.primary:hover {
+  background: var(--teks);
+  border-color: var(--teks);
+}
+button:disabled,
+select:disabled {
+  cursor: not-allowed;
+  color: var(--comment);
+  background: none;
+}
+button:disabled svg {
+  opacity: 0.55;
+}
+button.primary:disabled {
+  border: 1px dashed var(--ctl);
+  font-weight: 400;
+}
+input:not([type="radio"], [type="checkbox"]),
+select {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--ctl);
+  border-radius: 4px;
+  background: var(--editor);
+}
+input[type="radio"],
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--teks);
+}
+
+/* ---------- kerangka ---------- */
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.rail {
+  width: 40px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  border-right: 1px solid var(--line);
+}
+.rail button {
+  width: 30px;
+  min-height: 30px;
+}
+.work {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--editor);
+}
+.splitter {
+  position: relative;
+  flex: none;
+  background: var(--line);
+  touch-action: none;
+}
+.splitter.vertical {
+  width: 1px;
+  cursor: col-resize;
+}
+.splitter.horizontal {
+  height: 1px;
+  cursor: row-resize;
+}
+/* Garisnya 1px, tapi area yang bisa ditarik lebih lebar. */
+.splitter::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+}
+.splitter.vertical::after {
+  inset: 0 -4px;
+}
+.splitter.horizontal::after {
+  inset: -4px 0;
+}
+.splitter:hover,
+.splitter:focus-visible {
+  background: var(--teks);
+}
+.toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 37px;
+  padding: 5px 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.toolbar .connection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.toolbar select {
+  max-width: 220px;
+}
+.status {
+  flex: none;
+  display: flex;
+  gap: 18px;
+  height: 26px;
+  align-items: center;
+  padding-right: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--redup);
+  white-space: nowrap;
+}
+.status b {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  background: var(--conn);
+  color: var(--editor);
+  font-weight: 600;
+}
+.status span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.status .notice {
+  margin-left: auto;
+  display: block;
+  color: var(--teks);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- tab ---------- */
+.tabs {
+  flex: none;
+  display: flex;
+  height: 36px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding-right: 5px;
+  border-right: 1px solid var(--line);
+  border-bottom: 2px solid transparent;
+}
+.tab.active {
+  background: var(--editor);
+  border-bottom-color: var(--conn);
+}
+.tab > button:first-child,
+.tab > button:first-child:hover {
+  background: none;
+}
+.tab .icon {
+  width: 22px;
+  min-height: 22px;
+}
+.tabs > .icon {
+  align-self: center;
+  margin: 0 5px;
+}
+
+/* ---------- explorer ---------- */
+.explorer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.heading {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.heading h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.tree {
+  flex: 1;
+  overflow: auto;
+  padding: 6px 0;
+  --indent: 4px;
+}
+/* Tiap tingkat menambah indentasi di dalam baris, supaya latar baris tetap selebar panel. */
+.branch {
+  --indent: 18px;
+}
+.branch .branch {
+  --indent: 32px;
+}
+.branch .branch .branch {
+  --indent: 46px;
+}
+.branch .branch .branch .branch {
+  --indent: 60px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 4px 0 var(--indent);
+}
+.row:hover {
+  background: var(--raised);
+}
+.row.selected {
+  background: var(--select);
+}
+.row svg:not(.conn) {
+  color: var(--redup);
+}
+.row .toggle {
+  flex: 1;
+  justify-content: flex-start;
+  min-height: 24px;
+  padding: 0 4px;
+  background: none;
+}
+.row .toggle:focus-visible {
+  outline-offset: -2px;
+}
+.row .caret {
+  width: 12px;
+  height: 12px;
+  margin-right: -3px;
+}
+.row [aria-expanded="true"] .caret {
+  transform: rotate(90deg);
+}
+.row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row small {
+  flex: 0 4 auto;
+  margin-left: auto;
+  padding-left: 8px;
+  font: 13px var(--mono);
+  color: var(--redup);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row .icon {
+  width: 24px;
+  min-height: 22px;
+}
+.row .icon.hover {
+  opacity: 0;
+}
+.row:hover .icon.hover,
+.row:focus-within .icon.hover,
+.row.selected .icon.hover {
+  opacity: 1;
+}
+.row .lock {
+  display: flex;
+  overflow: visible;
+}
+.row.leaf {
+  gap: 6px;
+  padding-left: calc(var(--indent) + 19px);
+  padding-right: 8px;
+}
+.row.leaf.dim:hover {
+  background: none;
+}
+.tree .failed {
+  padding: 4px 12px 8px calc(var(--indent) + 19px);
+  color: var(--error);
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+.tree .failed button {
+  margin-top: 6px;
+  color: var(--teks);
+}
+
+/* ---------- console ---------- */
+.console {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.editor {
+  flex: 1;
+  min-height: 60px;
+  overflow: hidden;
+}
+.editor .cm-editor {
+  height: 100%;
+  font-size: 13px;
+}
+/* Fokus ditandai oleh kursor dengan warna koneksi. */
+.editor .cm-editor.cm-focused {
+  outline: none;
+}
+.editor .cm-scroller {
+  font-family: var(--mono);
+  line-height: 22px;
+}
+.editor .cm-content {
+  padding: 8px 0;
+  caret-color: var(--conn);
+}
+.editor .cm-editor .cm-cursor {
+  border-left: 2px solid var(--conn);
+}
+.editor .cm-editor .cm-gutters {
+  background: var(--editor);
+  color: var(--comment);
+  border: 0;
+}
+.editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 34px;
+  padding: 0 10px 0 5px;
+}
+.editor .cm-statement {
+  background: var(--statement);
+}
+.editor .cm-editor .cm-selectionBackground,
+.editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: #46504a;
+}
+.editor .cm-function {
+  color: var(--func);
+}
+.editor .cm-error {
+  text-decoration: underline wavy var(--error);
+  text-underline-offset: 4px;
+}
+.editor .cm-editor .cm-matchingBracket {
+  background: var(--select);
+  outline: 1px solid var(--ctl);
+}
+
+/* ---------- hasil ---------- */
+.results {
+  flex: none;
+  max-height: calc(100% - 100px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  color: var(--redup);
+}
+.banner button {
+  color: var(--teks);
+}
+.message {
+  padding: 24px;
+  overflow: auto;
+}
+.message p {
+  max-width: 68ch;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.message svg.big {
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 10px;
+  color: var(--redup);
+}
+.message button {
+  min-height: 30px;
+}
+.output {
+  flex: 1;
+  margin: 0;
+  padding: 8px 0;
+  overflow: auto;
+  list-style: none;
+  font: 13px/22px var(--mono);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.output li {
+  display: flex;
+  gap: 10px;
+  padding: 0 12px;
+}
+.output svg {
+  margin-top: 3px;
+  color: var(--redup);
+}
+.output .failed svg {
+  color: var(--error);
+}
+.output time {
+  flex: none;
+  color: var(--redup);
+}
+.output span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font: 13px/23px var(--mono);
+}
+.grid:focus-visible {
+  outline-offset: -2px;
+}
+/* Setelah ada sel terpilih, garis di sel itu yang menandai fokus. */
+.grid[aria-activedescendant]:focus-visible {
+  outline: none;
+}
+.grid-row {
+  display: grid;
+  height: 24px;
+}
+.grid-row > div {
+  padding: 0 10px;
+  border-right: 1px solid var(--grid-line);
+  border-bottom: 1px solid var(--grid-line);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.grid-row.head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  font-weight: 600;
+}
+.grid-row.head > div {
+  background: var(--panel);
+}
+.grid-row > .number {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  color: var(--redup);
+  text-align: right;
+}
+.grid-body {
+  position: relative;
+}
+.grid-body .grid-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.grid-body .number {
+  cursor: pointer;
+}
+.grid .right {
+  text-align: right;
+}
+.grid i {
+  color: var(--redup);
+}
+.grid-row.selected > div {
+  background: var(--select);
+}
+.grid-row > .active {
+  background: var(--select);
+  outline: 2px solid var(--teks);
+  outline-offset: -2px;
+}
+.grid-empty {
+  position: sticky;
+  left: 0;
+  padding: 20px 24px;
+  font-family: var(--sans);
+}
+
+/* ---------- dialog ---------- */
+dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(90vh, 780px);
+  padding: 0;
+  border: 1px solid var(--ctl);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--teks);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.65);
+  overflow: hidden;
+}
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.wide {
+  width: min(880px, calc(100vw - 32px));
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+dialog h2 {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 600;
+}
+dialog button {
+  min-height: 30px;
+  padding: 0 12px;
+}
+dialog .content {
+  flex: 1;
+  padding: 14px 16px;
+  overflow: auto;
+}
+dialog .actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+}
+.connection-dialog {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  min-height: 0;
+}
+.connection-dialog nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.connection-dialog nav button {
+  flex: none;
+  justify-content: flex-start;
+  padding: 0 8px;
+}
+.connection-dialog nav span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.connection-dialog nav [aria-current="true"] {
+  background: var(--select);
+}
+fieldset {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+}
+fieldset:last-child {
+  margin: 0;
+}
+legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.field.full,
+.check {
+  grid-column: span 6;
+}
+.field.wide {
+  grid-column: span 4;
+}
+.field.half {
+  grid-column: span 3;
+}
+.field.narrow {
+  grid-column: span 2;
+}
+.field input:not([type="radio"], [type="checkbox"]),
+.field select {
+  width: 100%;
+  height: 30px;
+}
+.field small {
+  font-size: 13px;
+  color: var(--redup);
+}
+.field small.error {
+  color: var(--error);
+}
+.field [aria-invalid="true"] {
+  border-color: var(--error);
+}
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.segments label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--ctl);
+  border-radius: 4px;
+}
+.segments label:hover {
+  background: var(--raised);
+}
+.segments label:has(:checked) {
+  background: var(--select);
+  border-color: var(--teks);
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+}
+.result {
+  flex: 1;
+  display: flex;
+  gap: 7px;
+  max-height: 80px;
+  overflow: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+.result svg {
+  margin-top: 2px;
+}
+.result.ok svg {
+  color: var(--string);
+}
+.result.error svg {
+  color: var(--error);
+}

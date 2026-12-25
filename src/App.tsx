@@ -1,0 +1,120 @@
+import { useEffect } from "react";
+import { Database, PlugsConnected, Rows, SidebarSimple, TerminalWindow, WarningCircle } from "@phosphor-icons/react";
+import { cancelRun, flushSaves, newConsole, openDialog } from "./actions";
+import { CloseTabDialog } from "./components/CloseTabDialog";
+import { ConnectionDialog } from "./components/ConnectionDialog";
+import { ConsoleView } from "./components/ConsoleView";
+import { Explorer } from "./components/Explorer";
+import { IconButton } from "./components/IconButton";
+import { Splitter } from "./components/Splitter";
+import { StatusBar } from "./components/StatusBar";
+import { TabBar } from "./components/TabBar";
+import { setLayout, useApp } from "./store";
+
+export function App() {
+  const status = useApp((state) => state.status);
+  const layout = useApp((state) => state.layout);
+  const dialog = useApp((state) => state.dialog);
+  const tab = useApp((state) => state.tabs.find((item) => item.id === state.activeTab));
+  const environment = useApp(
+    (state) => state.connections.find((connection) => connection.id === tab?.connectionId)?.environment,
+  );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.metaKey || event.altKey || event.ctrlKey || useApp.getState().dialog) return;
+      if (event.key === "t") {
+        event.preventDefault();
+        newConsole();
+      } else if (event.key === ".") {
+        event.preventDefault();
+        const active = useApp.getState().activeTab;
+        if (active) void cancelRun(active);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("blur", flushSaves);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("blur", flushSaves);
+    };
+  }, []);
+
+  return (
+    <div className="app" data-env={environment}>
+      <div className="body">
+        <div className="rail" role="toolbar" aria-label="Panel" aria-orientation="vertical">
+          <IconButton
+            icon={SidebarSimple}
+            label="Tampilkan explorer"
+            aria-pressed={layout.tree}
+            onClick={() => setLayout({ tree: !layout.tree })}
+          />
+          <IconButton
+            icon={Rows}
+            label="Tampilkan panel hasil"
+            aria-pressed={layout.results}
+            onClick={() => setLayout({ results: !layout.results })}
+          />
+        </div>
+        {layout.tree && (
+          <>
+            <Explorer width={layout.treeWidth} />
+            <Splitter
+              label="Lebar explorer"
+              direction="vertical"
+              size={layout.treeWidth}
+              min={180}
+              max={520}
+              onResize={(treeWidth) => setLayout({ treeWidth })}
+            />
+          </>
+        )}
+        <main className="work">
+          <TabBar />
+          {tab ? <ConsoleView key={tab.id} tab={tab} /> : status === "ready" ? <NoTab /> : <Starting />}
+        </main>
+      </div>
+      <StatusBar />
+      {dialog?.kind === "connection" && <ConnectionDialog key={dialog.id ?? "baru"} id={dialog.id} />}
+      {dialog?.kind === "closeTab" && <CloseTabDialog id={dialog.id} />}
+    </div>
+  );
+}
+
+function Starting() {
+  const { status, startError } = useApp.getState();
+  if (status === "loading") return <div className="message">Membuka data tersimpan…</div>;
+  return (
+    <div className="message" role="alert">
+      <WarningCircle className="big" aria-hidden />
+      <p>{startError}</p>
+    </div>
+  );
+}
+
+function NoTab() {
+  const hasConnections = useApp((state) => state.connections.length > 0);
+  if (hasConnections) {
+    return (
+      <div className="message">
+        <TerminalWindow className="big" aria-hidden />
+        <p>Tidak ada console yang terbuka. Buat console baru untuk mulai menulis query.</p>
+        <button className="bordered" onClick={() => newConsole()}>
+          <TerminalWindow aria-hidden />
+          Console baru
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="message">
+      <PlugsConnected className="big" aria-hidden />
+      <p>Hubungkan database PostgreSQL pertamamu. Password disimpan di Keychain, bukan di file config.</p>
+      <button className="primary" onClick={() => openDialog({ kind: "connection", id: null })}>
+        <Database aria-hidden />
+        Tambah koneksi
+      </button>
+    </div>
+  );
+}

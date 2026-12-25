@@ -1,0 +1,186 @@
+//! Fungsi yang bisa dipanggil dari UI. Isinya tipis: ambil state, panggil modul lain, kembalikan hasil.
+
+use crate::db::Session;
+use crate::error::AppError;
+use crate::model::{Connection, Console, QueryEvent, QuerySummary, Relation, TableDetails};
+use crate::secrets;
+use crate::store::Store;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tauri::State;
+use tauri::ipc::Channel;
+use uuid::Uuid;
+
+type Result<T> = std::result::Result<T, AppError>;
+
+pub struct AppState {
+    store: Mutex<Store>,
+    /// Satu session per console, ditambah satu per koneksi untuk explorer.
+    sessions: Mutex<HashMap<String, Arc<Session>>>,
+}
+
+impl AppState {
+    pub fn new(store: Store) -> Self {
+        Self {
+            store: Mutex::new(store),
+            sessions: Mutex::default(),
+        }
+    }
+
+    /// Arc di-clone supaya kunci daftar session tidak ditahan selama query berjalan.
+    fn session(&self, id: &str) -> Result<Arc<Session>> {
+        self.sessions
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| {
+                AppError::app("Session sudah ditutup. Jalankan lagi untuk menyambung ulang.")
+            })
+    }
+}
+
+/// Keychain bisa memunculkan dialog izin dan menunggu jawaban, jadi jangan di thread async.
+async fn keychain<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| AppError::app(error.to_string()))?
+}
+
+async fn saved_password(connection_id: &str) -> Result<Option<String>> {
+    let id = connection_id.to_string();
+    keychain(move || secrets::get(&id)).await
+}
+
+#[tauri::command]
+pub fn list_connections(state: State<AppState>) -> Result<Vec<Connection>> {
+    state.store.lock().unwrap().connections()
+}
+
+/// `password` None berarti password yang tersimpan tidak diubah.
+#[tauri::command]
+pub async fn save_connection(
+    state: State<'_, AppState>,
+    mut connection: Connection,
+    password: Option<String>,
+) -> Result<Connection> {
+    if connection.id.is_empty() {
+        connection.id = Uuid::new_v4().to_string();
+    }
+    if let Some(password) = password {
+        let id = connection.id.clone();
+        keychain(move || secrets::set(&id, &password)).await?;
+    }
+    state.store.lock().unwrap().save_connection(&connection)?;
+    Ok(connection)
+}
+
+#[tauri::command]
+pub async fn delete_connection(state: State<'_, AppState>, id: String) -> Result<()> {
+    let key = id.clone();
+    keychain(move || secrets::delete(&key)).await?;
+    state.store.lock().unwrap().delete_connection(&id)
+}
+
+/// Mengembalikan versi server kalau berhasil.
+#[tauri::command]
+pub async fn test_connection(connection: Connection, password: Option<String>) -> Result<String> {
+    let password = match password {
+        None if !connection.id.is_empty() => saved_password(&connection.id).await?,
+        other => other,
+    };
+    Session::connect(&connection, password.as_deref())
+        .await?
+        .server_version()
+        .await
+}
+
+#[tauri::command]
+pub async fn open_session(state: State<'_, AppState>, connection_id: String) -> Result<String> {
+    let connection = state.store.lock().unwrap().connection(&connection_id)?;
+    let password = saved_password(&connection_id).await?;
+    let session = Session::connect(&connection, password.as_deref()).await?;
+    let id = Uuid::new_v4().to_string();
+    state
+        .sessions
+        .lock()
+        .unwrap()
+        .insert(id.clone(), Arc::new(session));
+    Ok(id)
+}
+
+#[tauri::command]
+pub async fn close_session(state: State<'_, AppState>, session_id: String) -> Result<()> {
+    let session = state.sessions.lock().unwrap().remove(&session_id);
+    if let Some(session) = session {
+        // Kalau masih ada query yang berjalan, jangan tinggalkan di server.
+        let _ = session.cancel().await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn list_schemas(state: State<'_, AppState>, session_id: String) -> Result<Vec<String>> {
+    state.session(&session_id)?.schemas().await
+}
+
+#[tauri::command]
+pub async fn list_relations(
+    state: State<'_, AppState>,
+    session_id: String,
+    schema: String,
+) -> Result<Vec<Relation>> {
+    state.session(&session_id)?.relations(&schema).await
+}
+
+#[tauri::command]
+pub async fn table_details(
+    state: State<'_, AppState>,
+    session_id: String,
+    schema: String,
+    table: String,
+) -> Result<TableDetails> {
+    state
+        .session(&session_id)?
+        .table_details(&schema, &table)
+        .await
+}
+
+#[tauri::command]
+pub async fn run_query(
+    state: State<'_, AppState>,
+    session_id: String,
+    sql: String,
+    limit: usize,
+    on_event: Channel<QueryEvent>,
+) -> Result<QuerySummary> {
+    let session = state.session(&session_id)?;
+    session
+        .run(&sql, limit, move |event| {
+            // Gagal kirim berarti window sudah ditutup, tidak ada yang perlu dilakukan.
+            let _ = on_event.send(event);
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn cancel_query(state: State<'_, AppState>, session_id: String) -> Result<()> {
+    state.session(&session_id)?.cancel().await
+}
+
+#[tauri::command]
+pub fn list_consoles(state: State<AppState>) -> Result<Vec<Console>> {
+    state.store.lock().unwrap().consoles()
+}
+
+#[tauri::command]
+pub fn save_console(state: State<AppState>, console: Console) -> Result<()> {
+    state.store.lock().unwrap().save_console(&console)
+}
+
+#[tauri::command]
+pub fn delete_console(state: State<AppState>, id: String) -> Result<()> {
+    state.store.lock().unwrap().delete_console(&id)
+}

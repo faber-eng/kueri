@@ -1,0 +1,141 @@
+use serde::{Deserialize, Serialize};
+
+/// Sama dengan `sslmode` di libpq.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SslMode {
+    Disable,
+    Prefer,
+    Require,
+    VerifyCa,
+    VerifyFull,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Environment {
+    Lokal,
+    Staging,
+    Prod,
+}
+
+/// Koneksi yang disimpan. Password sengaja tidak ada di sini, tempatnya di Keychain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connection {
+    /// Kosong untuk koneksi yang belum pernah disimpan.
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub database: String,
+    pub ssl_mode: SslMode,
+    #[serde(default)]
+    pub ca_path: Option<String>,
+    pub environment: Environment,
+    #[serde(default)]
+    pub read_only: bool,
+}
+
+/// Tab console. Isinya disimpan otomatis supaya tidak hilang saat app ditutup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Console {
+    pub id: String,
+    pub connection_id: String,
+    pub name: String,
+    pub content: String,
+    pub position: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RelationKind {
+    Table,
+    View,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Relation {
+    pub name: String,
+    pub kind: RelationKind,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableColumn {
+    pub name: String,
+    pub type_name: String,
+    pub nullable: bool,
+    pub primary_key: bool,
+    pub foreign_key: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableKey {
+    pub name: String,
+    pub foreign: bool,
+    pub definition: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableIndex {
+    pub name: String,
+    pub definition: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableDetails {
+    pub columns: Vec<TableColumn>,
+    pub keys: Vec<TableKey>,
+    pub indexes: Vec<TableIndex>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResultColumn {
+    pub name: String,
+    pub type_name: String,
+    /// Kolom angka ditampilkan rata kanan.
+    pub numeric: bool,
+}
+
+/// Nilai dikirim sebagai teks apa adanya dari server, supaya `bigint` dan `numeric` tidak
+/// kehilangan presisi di JavaScript. `None` berarti NULL.
+pub type Row = Vec<Option<String>>;
+
+/// Potongan hasil query, dikirim bertahap ke UI.
+#[derive(Debug, Clone, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum QueryEvent {
+    Columns { columns: Vec<ResultColumn> },
+    Rows { rows: Vec<Row> },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuerySummary {
+    pub elapsed_ms: u64,
+    /// 0 untuk statement tanpa hasil, misalnya UPDATE.
+    pub column_count: usize,
+    /// Jumlah baris yang dikirim ke UI.
+    pub row_count: usize,
+    /// Jumlah baris menurut server, misalnya baris yang diubah oleh UPDATE.
+    pub affected: Option<u64>,
+    /// Masih ada baris lain yang tidak diambil.
+    pub truncated: bool,
+    /// Aman dijalankan ulang untuk mengambil lebih banyak baris.
+    pub can_load_more: bool,
+    /// Pesan NOTICE dan WARNING dari server.
+    pub notices: Vec<String>,
+}

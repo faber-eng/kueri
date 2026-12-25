@@ -1,0 +1,40 @@
+/* Nilai dan aturan pemakaiannya dijelaskan di DESIGN.md. */
+:root {
+  color-scheme: dark;
+
+  --editor: #1a1d1b;
+  --panel: #232725;
+  --raised: #2e3330;
+  --select: #343b37;
+  --line: #3a413d;
+  --grid-line: #2a2f2c;
+  --statement: #212523;
+  --ctl: #7b867f;
+  --teks: #dce1dd;
+  --redup: #a3aca6;
+
+  --string: #a9c48c;
+  --number: #8fb8dc;
+  --func: #c9a9d6;
+  --comment: #8e9891;
+
+  --lokal: #4db8a8;
+  --staging: #e3ae4a;
+  --prod: #f07a6e;
+  --error: var(--prod);
+  /* Warna koneksi yang aktif. Netral kalau tidak ada koneksi. */
+  --conn: var(--teks);
+
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+
+[data-env="lokal"] {
+  --conn: var(--lokal);
+}
+[data-env="staging"] {
+  --conn: var(--staging);
+}
+[data-env="prod"] {
+  --conn: var(--prod);
+}
