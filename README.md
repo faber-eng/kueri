@@ -30,6 +30,8 @@ Saat development, macOS bisa meminta izin Keychain lagi setelah kode Rust beruba
 | `Ctrl+Space` atau `Option+I` | Tampilkan saran autocomplete |
 | `Enter` atau `Tab` di daftar saran | Pakai saran terpilih |
 | `Cmd+Y` | Riwayat query |
+| `Shift` dua kali | Cari tabel, kolom, tab, atau aksi |
+| `Cmd+B` atau `Cmd`+klik di data tabel | Buka data terkait lewat foreign key |
 | `Cmd+C` di grid | Salin sel atau baris terpilih |
 | Klik dua kali nama tabel | Buka data tabel |
 | `Enter`, `F2`, atau langsung mengetik | Edit sel terpilih |
