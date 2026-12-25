@@ -4,6 +4,7 @@ import {
   CaretLeft,
   CaretRight,
   Copy,
+  Export,
   FloppyDisk,
   Funnel,
   Key,
@@ -212,6 +213,12 @@ export function TableView({ tab }: { tab: TableTab }) {
             const text = grid.current?.selectedText();
             if (text != null) void copyText(text);
           }}
+        />
+        <IconButton
+          icon={Export}
+          label="Export data"
+          disabled={!rows?.length || !!work}
+          onClick={() => openDialog({ kind: "export", tabId: id })}
         />
         <span className="gap" />
         <Pager tab={tab} />

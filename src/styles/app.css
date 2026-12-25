@@ -918,6 +918,15 @@ dialog .content pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+dialog .content.export pre {
+  max-height: 220px;
+  margin-top: 6px;
+  white-space: pre;
+}
+dialog .content.export p {
+  margin: 10px 0 0;
+  color: var(--redup);
+}
 dialog .content pre.preview {
   max-height: 340px;
 }

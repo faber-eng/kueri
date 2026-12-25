@@ -46,12 +46,14 @@ src-tauri/src/
   db/postgres.rs   koneksi, struktur tabel, eksekusi, dan cancel
   db/mysql.rs      hal yang sama untuk MySQL
   db/sql.rs        mengenali jenis statement
+  export.rs        menulis hasil query ke CSV, JSON, atau SQL
   store.rs         koneksi, console, dan riwayat query di SQLite
   secrets.rs       password di Keychain
 src/
   store.ts         state aplikasi
   actions.ts       aksi untuk koneksi, explorer, dan console
   tableActions.ts  aksi untuk data editor
+  exportActions.ts apa yang di-export dari tab yang aktif
   lib/             panggilan ke backend, pemecah statement, format
   lib/dialects.ts  keyword SQL untuk editor
   lib/completion.ts  menentukan saran autocomplete dari posisi kursor

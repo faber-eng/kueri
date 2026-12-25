@@ -59,7 +59,7 @@ let nextWorkId = 1;
  * Jalankan satu pekerjaan di session milik tab. Hasilnya null kalau tab sedang sibuk, atau kalau
  * jawabannya sudah tidak ditunggu karena tab ditutup, dibatalkan, atau koneksinya diganti.
  */
-async function perform<T>(
+export async function perform<T>(
   id: string,
   work: NonNullable<TableTab["work"]>,
   task: (sessionId: string) => Promise<T>,

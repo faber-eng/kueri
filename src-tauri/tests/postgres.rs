@@ -3,6 +3,7 @@
 
 use kueri_lib::db::Session;
 use kueri_lib::error::ErrorKind;
+use kueri_lib::export::{Format, Options, stream};
 use kueri_lib::model::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -586,4 +587,84 @@ async fn katalog_satu_schema_terbaca() {
         ]
     );
     run(&session, "DROP SCHEMA kueri_tes_katalog CASCADE", 1).await;
+}
+
+struct Broken(usize);
+
+impl std::io::Write for Broken {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.0 < bytes.len() {
+            return Err(std::io::Error::other("disk penuh"));
+        }
+        self.0 -= bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn options(format: Format, insert: &str) -> Options {
+    Options {
+        format,
+        delimiter: ',',
+        insert: insert.into(),
+        engine: Engine::Postgres,
+    }
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn export_sql_bisa_dijalankan_lagi() {
+    let session = session().await;
+    for sql in [
+        "CREATE TEMP TABLE asal (id bigint, n numeric, f float8, b boolean, j jsonb, d bytea, t text, w timestamptz, a int[])",
+        "INSERT INTO asal VALUES (9007199254740993, 1.10, 0.1, true, '{\"a\": \"b''c\"}', '\\xff00', E'it''s \\\\ \n baru', now(), '{1,2}'),
+            (NULL, 'NaN', '-Infinity', NULL, NULL, '', '', NULL, '{}')",
+        "CREATE TEMP TABLE salinan (LIKE asal)",
+    ] {
+        run(&session, sql, 1).await;
+    }
+    let sql = options(Format::Sql, "INSERT INTO salinan VALUES");
+    let (bytes, count) = stream(Vec::new(), &session, "SELECT * FROM asal", sql, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+    for statement in String::from_utf8(bytes).unwrap().split_terminator(";\n") {
+        run(&session, statement, 1).await;
+    }
+    let same = "SELECT count(*) FROM (SELECT x1::text FROM asal x1 INTERSECT ALL SELECT x2::text FROM salinan x2) x";
+    assert_eq!(run(&session, same, 1).await.1[0][0].as_deref(), Some("2"));
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn export_besar_dan_yang_gagal() {
+    let session = session().await;
+    let csv = || options(Format::Csv, "");
+    let mut progress = 0;
+    let big = "SELECT g, 'teks ' || g FROM generate_series(1, 200000) g";
+    let (_, count) = stream(std::io::sink(), &session, big, csv(), |n| progress = n)
+        .await
+        .unwrap();
+    assert_eq!((count, progress), (200_000, 200_000));
+
+    // Disk penuh menghentikan query, dan session-nya tetap bisa dipakai.
+    let started = Instant::now();
+    let endless = "SELECT generate_series(1, 2000000000)";
+    let error = stream(Broken(100_000), &session, endless, csv(), |_| {}).await;
+    assert!(error.err().unwrap().message.contains("disk penuh"));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(run(&session, "SELECT 1", 1).await.1.len(), 1);
+
+    let error = stream(Vec::new(), &session, "SELECT salah", csv(), |_| {}).await;
+    assert_eq!(error.err().unwrap().kind, ErrorKind::Database);
+    let error = stream(Vec::new(), &session, "SET work_mem = '4MB'", csv(), |_| {}).await;
+    assert!(
+        error
+            .err()
+            .unwrap()
+            .message
+            .contains("tidak menghasilkan baris")
+    );
 }

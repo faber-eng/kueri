@@ -7,6 +7,7 @@ import { ConfirmRunDialog } from "./components/ConfirmRunDialog";
 import { ConnectionDialog } from "./components/ConnectionDialog";
 import { ConsoleView } from "./components/ConsoleView";
 import { Explorer } from "./components/Explorer";
+import { ExportDialog } from "./components/ExportDialog";
 import { IconButton } from "./components/IconButton";
 import { QuitDialog } from "./components/QuitDialog";
 import { Splitter } from "./components/Splitter";
@@ -104,6 +105,7 @@ export function App() {
       {dialog?.kind === "confirmRun" && <ConfirmRunDialog {...dialog} />}
       {dialog?.kind === "submit" && <SubmitDialog tabId={dialog.tabId} />}
       {dialog?.kind === "clearHistory" && <ClearHistoryDialog connectionId={dialog.connectionId} />}
+      {dialog?.kind === "export" && <ExportDialog tabId={dialog.tabId} />}
       {dialog?.kind === "quit" && <QuitDialog />}
     </div>
   );

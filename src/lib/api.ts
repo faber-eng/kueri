@@ -6,10 +6,13 @@ import type {
   Change,
   Connection,
   Console,
+  ExportOptions,
   HistoryEntry,
   QueryEvent,
   QuerySummary,
   Relation,
+  ResultColumn,
+  Row,
   TableDetails,
   TransactionState,
 } from "./types";
@@ -86,6 +89,30 @@ export const cancelQuery = (sessionId: string) => invoke<void>("cancel_query", {
 export const listConsoles = () => invoke<Console[]>("list_consoles");
 export const saveConsole = (console: Console) => invoke<void>("save_console", { console });
 export const deleteConsole = (id: string) => invoke<void>("delete_console", { id });
+
+/** Ubah baris menjadi teks, untuk pratinjau dan clipboard. */
+export const exportText = (columns: ResultColumn[], rows: Row[], options: ExportOptions) =>
+  invoke<string>("export_text", { columns, rows, options });
+
+export interface Exported {
+  /** Nama file yang dipilih pengguna. */
+  name: string;
+  count: number;
+}
+/** Lokasi filenya ditanyakan lewat dialog macOS. null kalau dibatalkan. */
+export const exportRows = (name: string, columns: ResultColumn[], rows: Row[], options: ExportOptions) =>
+  invoke<Exported | null>("export_rows", { name, columns, rows, options });
+export function exportQuery(
+  sessionId: string,
+  name: string,
+  sql: string,
+  options: ExportOptions,
+  onProgress: (count: number) => void,
+) {
+  const onEvent = new Channel<number>();
+  onEvent.onmessage = onProgress;
+  return invoke<Exported | null>("export_query", { sessionId, name, sql, options, onEvent });
+}
 
 /** connectionId null berarti dari semua koneksi. */
 export const listHistory = (connectionId: string | null, search: string) =>

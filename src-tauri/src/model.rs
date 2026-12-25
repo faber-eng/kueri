@@ -175,7 +175,7 @@ pub struct TableDetails {
     pub indexes: Vec<TableIndex>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResultColumn {
     pub name: String,

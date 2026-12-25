@@ -1,6 +1,7 @@
 mod commands;
 pub mod db;
 pub mod error;
+pub mod export;
 pub mod model;
 mod secrets;
 pub mod store;
@@ -48,6 +49,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .menu(menu)
         .on_menu_event(|app, event| {
             if event.id() != QUIT {
@@ -96,6 +98,9 @@ pub fn run() {
             commands::list_consoles,
             commands::save_console,
             commands::delete_console,
+            commands::export_text,
+            commands::export_rows,
+            commands::export_query,
             commands::list_history,
             commands::add_history,
             commands::delete_history,

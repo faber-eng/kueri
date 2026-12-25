@@ -116,3 +116,14 @@ export interface HistoryEntry {
   /** Ringkasan hasil atau pesan error. */
   detail: string;
 }
+
+export type ExportFormat = "csv" | "json" | "sql";
+
+export interface ExportOptions {
+  format: ExportFormat;
+  /** Pemisah kolom di CSV. */
+  delimiter: string;
+  /** Awal statement di format SQL, sampai kata VALUES. */
+  insert: string;
+  engine: Engine;
+}

@@ -61,9 +61,11 @@ export function toggleDelete(changes: Changes, key: string): Changes {
  * Selalu ditulis dengan schema. Tanpa schema, tabel yang kena bisa berbeda dari yang dilihat pengguna
  * kalau search_path di server menunjuk ke schema lain lebih dulu.
  */
-function fullName(engine: Engine, schema: string, table: string): string {
+export function fullName(engine: Engine, schema: string, table: string): string {
   return `${quoteIdentifier(schema, engine)}.${quoteIdentifier(table, engine)}`;
 }
+
+export const insertPrefix = (table: string, names: string[]) => `INSERT INTO ${table} (${names.join(", ")}) VALUES`;
 
 export function literal(value: Value, typeName: string, engine: Engine): string {
   if (value === null) return "NULL";
@@ -113,9 +115,8 @@ export function changeStatements(
       if (!names.length) {
         return { sql: `INSERT INTO ${name} ${engine === "mysql" ? "() VALUES ()" : "DEFAULT VALUES"}`, singleRow: false };
       }
-      const list = names.map((column) => quoteIdentifier(column, engine)).join(", ");
       const items = names.map((column) => write(column, values[column])).join(", ");
-      return { sql: `INSERT INTO ${name} (${list}) VALUES (${items})`, singleRow: false };
+      return { sql: `${insertPrefix(name, names.map((column) => quoteIdentifier(column, engine)))} (${items})`, singleRow: false };
     }),
   ];
 }
@@ -143,16 +144,20 @@ export function countQuery(connection: Connection, schema: string, table: string
   return `SELECT count(*) ${source(connection, schema, table, view)}`;
 }
 
+/**
+ * Query untuk satu halaman. Kalau `all` diisi, hasilnya semua halaman dengan kolom itu saja, untuk export.
+ */
 export function pageQuery(
   connection: Connection,
   schema: string,
   table: string,
   columns: TableColumn[],
   view: View,
+  all?: TableColumn[],
 ): string {
   const { engine } = connection;
   // Kolom disebut satu per satu, karena kolom invisible di MySQL tidak ikut di SELECT *.
-  const list = columns.map((column) => quoteIdentifier(column.name, engine)).join(", ");
+  const list = (all ?? columns).map((column) => quoteIdentifier(column.name, engine)).join(", ");
   // Primary key selalu ikut mengurutkan. Tanpa urutan pasti, satu baris bisa muncul di dua halaman.
   const order = [
     clause(view.order, "ORDER BY", engine),
@@ -160,7 +165,7 @@ export function pageQuery(
   ].filter(Boolean);
   const sort = order.length ? ` ORDER BY ${order.join("\n, ")}` : "";
   // Satu baris lebih banyak, untuk tahu apakah masih ada halaman berikutnya.
-  const range = ` LIMIT ${PAGE_SIZE + 1} OFFSET ${view.page * PAGE_SIZE}`;
+  const range = all ? "" : ` LIMIT ${PAGE_SIZE + 1} OFFSET ${view.page * PAGE_SIZE}`;
   return `SELECT ${list} ${source(connection, schema, table, view)}${sort}${range}`;
 }
 

@@ -67,7 +67,7 @@ export interface TableTab {
   total: number | null;
   /** Berubah setiap kali baris selesai dimuat. */
   loadId: number;
-  work: "rows" | "count" | "submit" | null;
+  work: "rows" | "count" | "submit" | "export" | null;
   workId: number;
   error: AppError | null;
   changes: Changes;
@@ -89,6 +89,7 @@ export type Dialog =
   | { kind: "confirmRun"; tabId: string; statement: Statement; verb: UnsafeVerb }
   | { kind: "submit"; tabId: string }
   | { kind: "clearHistory"; connectionId: string | null }
+  | { kind: "export"; tabId: string }
   | { kind: "quit" }
   | null;
 

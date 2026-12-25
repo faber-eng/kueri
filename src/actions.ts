@@ -218,7 +218,7 @@ function updateTabs<T extends Tab>(id: string, kind: T["kind"], change: Partial<
     tabs: state.tabs.map((tab) => (tab.id === id && tab.kind === kind ? { ...tab, ...change } : tab)),
   }));
 }
-const updateConsole = (id: string, change: Partial<ConsoleTab>) => updateTabs<ConsoleTab>(id, "console", change);
+export const updateConsole = (id: string, change: Partial<ConsoleTab>) => updateTabs<ConsoleTab>(id, "console", change);
 export const updateTable = (id: string, change: Partial<TableTab>) => updateTabs<TableTab>(id, "table", change);
 
 function saveTab(id: string) {

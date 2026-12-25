@@ -100,7 +100,7 @@ Prinsip:
 ### Produktivitas
 - [x] Autocomplete tabel, kolom, alias, CTE, dan keyword
 - [x] Riwayat query dengan pencarian, dari satu koneksi atau semuanya
-- [ ] Export CSV, JSON, dan SQL
+- [x] Export CSV, JSON, dan SQL
 
 **Selesai jika:** pekerjaan harian di PostgreSQL dan MySQL bisa dilakukan tanpa membuka DBeaver.
 

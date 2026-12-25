@@ -3,6 +3,7 @@
 
 use kueri_lib::db::Session;
 use kueri_lib::error::{AppError, ErrorKind};
+use kueri_lib::export::{Format, Options, stream};
 use kueri_lib::model::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -704,4 +705,69 @@ async fn katalog_satu_schema_terbaca() {
         ]
     );
     exec(&session, "DROP DATABASE kueri_tes_katalog").await;
+}
+
+struct Broken(usize);
+
+impl std::io::Write for Broken {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.0 < bytes.len() {
+            return Err(std::io::Error::other("disk penuh"));
+        }
+        self.0 -= bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn options(format: Format, insert: &str) -> Options {
+    Options {
+        format,
+        delimiter: ',',
+        insert: insert.into(),
+        engine: Engine::Mysql,
+    }
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn export_sql_bisa_dijalankan_lagi() {
+    let session = session_with_database("kueri_tes_export").await;
+    for sql in [
+        "CREATE TABLE asal (id bigint unsigned, n decimal(9,2), f double, bi bit(9), j json, d varbinary(20), t text, w datetime(3), e enum('a','b'), g point)",
+        "INSERT INTO asal VALUES (18446744073709551615, 1.10, 0.1, b'100000001', '{\"a\": \"b''c\"}', 0xff00, 'it''s \\\\ \n baru', '2026-01-02 03:04:05.678', 'b', POINT(1, 2)),
+            (NULL, NULL, 1e300, NULL, NULL, '', '', NULL, NULL, NULL)",
+        "CREATE TABLE salinan LIKE asal",
+    ] {
+        exec(&session, sql).await;
+    }
+    let sql = options(Format::Sql, "INSERT INTO salinan VALUES");
+    let (bytes, count) = stream(Vec::new(), &session, "SELECT * FROM asal", sql, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+    for statement in String::from_utf8(bytes).unwrap().split_terminator(";\n") {
+        exec(&session, statement).await;
+    }
+    let same = "SELECT count(*) FROM asal a JOIN salinan s ON a.id <=> s.id AND a.n <=> s.n AND a.f <=> s.f AND a.bi <=> s.bi
+        AND CAST(a.j AS char) <=> CAST(s.j AS char) AND a.d <=> s.d AND BINARY a.t <=> BINARY s.t AND a.w <=> s.w AND a.e <=> s.e
+        AND HEX(ST_AsBinary(a.g)) <=> HEX(ST_AsBinary(s.g))";
+    assert_eq!(value(&session, same).await.as_deref(), Some("2"));
+    exec(&session, "DROP DATABASE kueri_tes_export").await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server MySQL"]
+async fn export_yang_gagal_melepas_session() {
+    let session = session().await;
+    let endless = "WITH RECURSIVE a AS (SELECT 1 n UNION ALL SELECT n + 1 FROM a WHERE n < 1000)
+        SELECT x.n FROM a x, a y, a z";
+    let started = Instant::now();
+    let csv = options(Format::Csv, "");
+    let error = stream(Broken(100_000), &session, endless, csv, |_| {}).await;
+    assert!(error.err().unwrap().message.contains("disk penuh"));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(value(&session, "SELECT 1").await.as_deref(), Some("1"));
 }

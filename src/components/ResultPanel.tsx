@@ -5,6 +5,7 @@ import {
   ClockCounterClockwise,
   Copy,
   DownloadSimple,
+  Export,
   Play,
   Prohibit,
   Stop,
@@ -14,7 +15,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { MORE_ROW_LIMIT, cancelRun, copyText, describe, runStatement, setPane } from "../actions";
+import { MORE_ROW_LIMIT, cancelRun, copyText, describe, openDialog, runStatement, setPane } from "../actions";
 import { formatNumber, formatSeconds } from "../lib/format";
 import type { ConsoleTab, Run } from "../store";
 import { useApp } from "../store";
@@ -58,6 +59,12 @@ export function ResultPanel({ tab, height }: { tab: ConsoleTab; height: number }
                 const text = grid.current?.selectedText();
                 if (text != null) void copyText(text);
               }}
+            />
+            <IconButton
+              icon={Export}
+              label="Export hasil"
+              disabled={!run.rowCount}
+              onClick={() => openDialog({ kind: "export", tabId: tab.id })}
             />
           </>
         )}
