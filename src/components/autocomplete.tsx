@@ -77,7 +77,7 @@ function attempt(tabId: string, context: CompletionContext) {
   const tab = findConsole(tabId);
   const connection = tab && findConnection(tab.connectionId);
   if (!connection) return { result: null, waiting: [] };
-  const { catalog, waiting } = openCatalog(connection);
+  const { catalog, waiting } = openCatalog(connection, tab.database);
   const found = suggest(context.state.doc.toString(), context.pos, connection.engine, catalog);
   return { result: found && toResult(found, context), waiting };
 }
@@ -109,7 +109,7 @@ export const autocomplete = (tabId: string) => [
       (context) => {
         if (context.explicit) {
           const tab = findConsole(tabId);
-          if (tab) retryFailed(tab.connectionId);
+          if (tab) retryFailed(tab);
         }
         // Kalau semuanya sudah ada di memori, jawab langsung supaya daftarnya tidak berkedip.
         const { result, waiting } = attempt(tabId, context);

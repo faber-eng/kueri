@@ -92,6 +92,7 @@ Phosphor, regular, 16px. Satu arti memakai satu ikon di seluruh aplikasi. Tombol
 | `TreeStructure` | Rencana query | `Timer` | Ukur waktu |
 | `FileCsv` | Import CSV | `FolderOpen` | Pilih file |
 | `Graph` | Diagram relasi | `ArrowsIn` | Paskan ke layar |
+| `Cylinder` | Database di dalam koneksi | | |
 
 ## Ukuran dan bentuk
 

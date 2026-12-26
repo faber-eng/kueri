@@ -43,6 +43,10 @@ pub struct Connection {
     pub user: String,
     /// Boleh kosong di MySQL.
     pub database: String,
+    /// Database yang tampil di explorer. None berarti bawaan: di PostgreSQL hanya `database`,
+    /// di MySQL semuanya.
+    #[serde(default)]
+    pub databases: Option<Vec<String>>,
     pub ssl_mode: SslMode,
     #[serde(default)]
     pub ca_path: Option<String>,
@@ -80,6 +84,9 @@ pub enum SshAuth {
 pub struct Console {
     pub id: String,
     pub connection_id: String,
+    /// Kosong berarti database bawaan koneksinya.
+    #[serde(default)]
+    pub database: String,
     pub name: String,
     pub content: String,
     pub position: i64,

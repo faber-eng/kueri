@@ -121,8 +121,8 @@ export function TableView({ tab }: { tab: TableTab }) {
     const items = relatedOf(index);
     const name = at === undefined ? undefined : columns?.[at]?.name;
     const direct = items.filter((item) => item.direction === "keluar" && name && item.columns.includes(name));
-    if (direct.length === 1) openTable(tab.connectionId, direct[0].schema, direct[0].table, false, direct[0].where);
-    else if (items.length) openDialog({ kind: "related", connectionId: tab.connectionId, title: tab.table, items });
+    if (direct.length === 1) openTable(tab, direct[0].schema, direct[0].table, false, direct[0].where);
+    else if (items.length) openDialog({ kind: "related", target: { connectionId: tab.connectionId, database: tab.database }, title: tab.table, items });
   };
   const related = selection ? relatedOf(selection.row) : [];
 
@@ -239,7 +239,7 @@ export function TableView({ tab }: { tab: TableTab }) {
         <IconButton
           icon={FileSql}
           label="Lihat DDL"
-          onClick={() => openDdl(tab.connectionId, tab.schema, tab.table)}
+          onClick={() => openDdl(tab, tab.schema, tab.table)}
         />
         <IconButton
           icon={Copy}

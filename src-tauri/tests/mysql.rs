@@ -21,6 +21,7 @@ fn connection() -> Connection {
         port: env("KUERI_TEST_MYSQL_PORT", "3306").parse().unwrap(),
         user: env("KUERI_TEST_MYSQL_USER", "root"),
         database: String::new(),
+        databases: None,
         ssl_mode: SslMode::Prefer,
         ca_path: None,
         environment: Environment::Lokal,

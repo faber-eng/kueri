@@ -125,7 +125,7 @@ async function exportConsole(tabId: string, save: (sql: string) => (sessionId: s
   if (!tab?.run) return null;
   let { sessionId } = tab;
   if (!sessionId) {
-    sessionId = await api.openSession(tab.connectionId);
+    sessionId = await api.openSession(tab);
     updateConsole(tabId, { sessionId });
   }
   return save(tab.run.statement.sql)(sessionId);

@@ -6,6 +6,7 @@ import { CloseTabDialog } from "./components/CloseTabDialog";
 import { ConfirmRunDialog } from "./components/ConfirmRunDialog";
 import { ConnectionDialog } from "./components/ConnectionDialog";
 import { ConsoleView } from "./components/ConsoleView";
+import { DatabasesDialog } from "./components/DatabasesDialog";
 import { DdlView } from "./components/DdlView";
 import { ErdView } from "./components/ErdView";
 import { Explorer } from "./components/Explorer";
@@ -139,6 +140,7 @@ export function App() {
       {dialog?.kind === "export" && <ExportDialog tabId={dialog.tabId} />}
       {dialog?.kind === "import" && <ImportDialog tabId={dialog.tabId} />}
       {dialog?.kind === "related" && <RelatedDialog {...dialog} />}
+      {dialog?.kind === "databases" && <DatabasesDialog key={dialog.connectionId} connectionId={dialog.connectionId} />}
       {dialog?.kind === "search" && <SearchDialog />}
       {dialog?.kind === "quit" && <QuitDialog />}
     </div>

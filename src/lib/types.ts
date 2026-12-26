@@ -12,6 +12,8 @@ export interface Connection {
   port: number;
   user: string;
   database: string;
+  /** Database yang tampil di explorer. null berarti bawaan, lihat lib/databases.ts. */
+  databases: string[] | null;
   sslMode: SslMode;
   caPath: string | null;
   environment: Environment;
@@ -33,6 +35,8 @@ export interface SshConfig {
 export interface Console {
   id: string;
   connectionId: string;
+  /** Kosong berarti database bawaan koneksinya. */
+  database: string;
   name: string;
   content: string;
   position: number;

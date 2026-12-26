@@ -65,6 +65,12 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 3 {
+            db.execute_batch(
+                "ALTER TABLE consoles ADD COLUMN database TEXT NOT NULL DEFAULT '';
+                 PRAGMA user_version = 3;",
+            )?;
+        }
         Ok(Self { db })
     }
 
@@ -104,7 +110,7 @@ impl Store {
     pub fn consoles(&self) -> Result<Vec<Console>, AppError> {
         let mut statement = self
             .db
-            .prepare("SELECT id, connection_id, name, content, position, manual FROM consoles ORDER BY position, rowid")?;
+            .prepare("SELECT id, connection_id, name, content, position, manual, database FROM consoles ORDER BY position, rowid")?;
         let consoles = statement.query_map([], |row| {
             Ok(Console {
                 id: row.get(0)?,
@@ -113,6 +119,7 @@ impl Store {
                 content: row.get(3)?,
                 position: row.get(4)?,
                 manual: row.get(5)?,
+                database: row.get(6)?,
             })
         })?;
         Ok(consoles.collect::<Result<_, _>>()?)
@@ -120,14 +127,15 @@ impl Store {
 
     pub fn save_console(&self, console: &Console) -> Result<(), AppError> {
         self.db.execute(
-            "INSERT INTO consoles (id, connection_id, name, content, position, manual) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO consoles (id, connection_id, name, content, position, manual, database) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (id) DO UPDATE SET
                  connection_id = excluded.connection_id,
                  name = excluded.name,
                  content = excluded.content,
                  position = excluded.position,
-                 manual = excluded.manual",
-            params![console.id, console.connection_id, console.name, console.content, console.position, console.manual],
+                 manual = excluded.manual,
+                 database = excluded.database",
+            params![console.id, console.connection_id, console.name, console.content, console.position, console.manual, console.database],
         )?;
         Ok(())
     }
@@ -223,6 +231,7 @@ mod tests {
             port: 5432,
             user: "dev".into(),
             database: "toko".into(),
+            databases: Some(vec!["toko".into(), "gudang".into()]),
             ssl_mode: SslMode::VerifyFull,
             ca_path: None,
             environment: Environment::Lokal,
@@ -246,6 +255,7 @@ mod tests {
         let store = Store::in_memory().unwrap();
         let mut config = serde_json::to_value(connection("a")).unwrap();
         config.as_object_mut().unwrap().remove("engine");
+        config.as_object_mut().unwrap().remove("databases");
         store
             .db
             .execute(
@@ -253,7 +263,11 @@ mod tests {
                 [config.to_string()],
             )
             .unwrap();
-        assert_eq!(store.connection("a").unwrap().engine, Engine::Postgres);
+        let connection = store.connection("a").unwrap();
+        assert_eq!(
+            (connection.engine, connection.databases),
+            (Engine::Postgres, None)
+        );
     }
 
     #[test]
@@ -270,8 +284,12 @@ mod tests {
         let store = Store::init(Store::init(db).unwrap().db).unwrap();
         let console = &store.consoles().unwrap()[0];
         assert_eq!(
-            (console.content.as_str(), console.manual),
-            ("SELECT 1", false)
+            (
+                console.content.as_str(),
+                console.manual,
+                console.database.as_str()
+            ),
+            ("SELECT 1", false, "")
         );
     }
 
@@ -355,6 +373,7 @@ mod tests {
         let console = Console {
             id: "c".into(),
             connection_id: "a".into(),
+            database: "gudang".into(),
             name: "console_1.sql".into(),
             content: "SELECT 1;".into(),
             position: 0,

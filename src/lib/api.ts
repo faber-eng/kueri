@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Target } from "./databases";
 import type {
   AppError,
   CatalogTable,
@@ -34,9 +35,12 @@ export const testConnection = (connection: Connection, secrets: Secrets) =>
 export const trustHost = (connection: Connection, fingerprint: string) =>
   invoke<void>("trust_host", { connection, fingerprint });
 
-export const openSession = (connectionId: string) => invoke<string>("open_session", { connectionId });
+export const openSession = ({ connectionId, database }: Target) =>
+  invoke<string>("open_session", { connectionId, database });
 export const closeSession = (sessionId: string) => invoke<void>("close_session", { sessionId });
 
+/** Semua database di server yang boleh dibuka user koneksi ini. */
+export const listDatabases = (sessionId: string) => invoke<string[]>("list_databases", { sessionId });
 export const listSchemas = (sessionId: string) => invoke<string[]>("list_schemas", { sessionId });
 export const listRelations = (sessionId: string, schema: string) =>
   invoke<Relation[]>("list_relations", { sessionId, schema });

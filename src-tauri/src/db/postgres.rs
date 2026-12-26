@@ -108,6 +108,16 @@ impl PostgresSession {
         Ok(format!("PostgreSQL {}", row.get::<_, String>(0)))
     }
 
+    pub async fn databases(&self) -> Result<Vec<String>, AppError> {
+        // Template tidak untuk dipakai langsung. Batas koneksi -2 menandai database yang gagal dihapus.
+        let sql = "SELECT datname::text FROM pg_database
+                   WHERE datallowconn AND NOT datistemplate AND datconnlimit <> -2
+                     AND has_database_privilege(oid, 'CONNECT')
+                   ORDER BY datname";
+        let rows = self.client.query(sql, &[]).await.map_err(metadata_error)?;
+        Ok(rows.iter().map(|row| row.get(0)).collect())
+    }
+
     pub async fn schemas(&self) -> Result<Vec<String>, AppError> {
         let sql = "SELECT nspname::text FROM pg_namespace
                    WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'

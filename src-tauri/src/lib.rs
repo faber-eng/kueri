@@ -96,6 +96,7 @@ pub fn run() {
             commands::trust_host,
             commands::open_session,
             commands::close_session,
+            commands::list_databases,
             commands::list_schemas,
             commands::list_relations,
             commands::load_catalog,

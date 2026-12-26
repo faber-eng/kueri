@@ -1,4 +1,4 @@
-import { dropSession, findConnection, findTable, notify, openDialog, updateTable } from "./actions";
+import { dropSession, findConnection, findTable, notify, openDialog, tabName, updateTable } from "./actions";
 import * as api from "./lib/api";
 import {
   NO_CHANGES,
@@ -14,16 +14,18 @@ import {
   type Value,
   type View,
 } from "./lib/table";
+import type { Target } from "./lib/databases";
 import type { AppError, Change, ResultColumn, Row } from "./lib/types";
 import { useApp, type TableTab } from "./store";
 
 /** `where` diisi kalau dibuka dari baris lain. Tab yang filternya berbeda dibiarkan apa adanya. */
-export function openTable(connectionId: string, schema: string, table: string, view: boolean, where = "") {
+export function openTable({ connectionId, database }: Target, schema: string, table: string, view: boolean, where = "") {
   const { tabs } = useApp.getState();
   const same = tabs.find(
     (tab) =>
       tab.kind === "table" &&
       tab.connectionId === connectionId &&
+      tab.database === database &&
       tab.schema === schema &&
       tab.table === table &&
       (!where || (tab.applied.where === where && !tab.applied.page)),
@@ -33,7 +35,8 @@ export function openTable(connectionId: string, schema: string, table: string, v
     kind: "table",
     id: crypto.randomUUID(),
     connectionId,
-    name: table,
+    database,
+    name: tabName(table, database),
     position: Math.max(-1, ...tabs.map((item) => item.position)) + 1,
     sessionId: null,
     transaction: "none",
@@ -79,7 +82,7 @@ export async function perform<T>(
   try {
     let { sessionId } = tab;
     if (!sessionId) {
-      sessionId = await api.openSession(tab.connectionId);
+      sessionId = await api.openSession(tab);
       if (!isCurrent()) {
         api.closeSession(sessionId).catch(() => {});
         return null;

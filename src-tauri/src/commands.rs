@@ -189,9 +189,18 @@ pub async fn trust_host(
     crate::ssh::trust(ssh, &state.known_hosts(), &fingerprint).await
 }
 
+/// `database` kosong berarti database bawaan koneksinya. Di PostgreSQL satu session hanya bisa
+/// melihat satu database, jadi database lain di server yang sama butuh session sendiri.
 #[tauri::command]
-pub async fn open_session(state: State<'_, AppState>, connection_id: String) -> Result<String> {
-    let connection = state.store.lock().unwrap().connection(&connection_id)?;
+pub async fn open_session(
+    state: State<'_, AppState>,
+    connection_id: String,
+    database: String,
+) -> Result<String> {
+    let mut connection = state.store.lock().unwrap().connection(&connection_id)?;
+    if !database.is_empty() {
+        connection.database = database;
+    }
     let access = access(&state, &connection, None, None).await?;
     let session = Session::connect(&connection, &access).await?;
     let id = Uuid::new_v4().to_string();
@@ -211,6 +220,11 @@ pub async fn close_session(state: State<'_, AppState>, session_id: String) -> Re
         let _ = session.cancel().await;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn list_databases(state: State<'_, AppState>, session_id: String) -> Result<Vec<String>> {
+    state.session(&session_id)?.databases().await
 }
 
 #[tauri::command]

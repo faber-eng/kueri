@@ -348,6 +348,7 @@ fn connection(engine: Engine, host: &str, port: u16) -> Connection {
         port,
         user,
         database: database.into(),
+        databases: None,
         ssl_mode: SslMode::Prefer,
         ca_path: None,
         environment: Environment::Lokal,

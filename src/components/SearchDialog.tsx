@@ -14,8 +14,9 @@ import {
   type Icon,
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { activateTab, currentConnectionId, findConnection, newConsole, openDialog, refreshExplorer, showHistory } from "../actions";
+import { activateTab, currentTarget, findConnection, homeOf, newConsole, openDialog, refreshExplorer, showHistory } from "../actions";
 import { openCatalog } from "../catalog";
+import { placeName, type Target } from "../lib/databases";
 import { ENGINES } from "../lib/engines";
 import { search, type Searchable } from "../lib/search";
 import type { CatalogTable } from "../lib/types";
@@ -42,8 +43,10 @@ export function SearchDialog() {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const list = useRef<HTMLUListElement>(null);
-  const connection = useMemo(() => findConnection(currentConnectionId() ?? ""), []);
-  const { tables, loading } = useTables(connection?.id);
+  const target = useMemo(currentTarget, []);
+  const connection = useMemo(() => findConnection(target?.connectionId ?? ""), [target]);
+  const { tables, loading } = useTables(target);
+  const place = connection && target ? placeName(connection, target.database) : "";
 
   const actions = useMemo((): Item[] => {
     const action = (label: string, icon: Icon, open: () => void): Item => ({ key: `aksi ${label}`, label, icon, kind: "aksi", bonus: 0, open });
@@ -58,16 +61,16 @@ export function SearchDialog() {
         open: () => activateTab(tab.id),
       })),
       ...connections.map((item) => ({
-        ...action(`Console baru di ${item.name}`, TerminalWindow, () => newConsole(item.id)),
+        ...action(`Console baru di ${item.name}`, TerminalWindow, () => newConsole(homeOf(item))),
         key: `koneksi ${item.id}`,
       })),
       action("Tambah koneksi", Plus, () => openDialog({ kind: "connection", id: null })),
       ...(connections.length
         ? [
-            ...(connection
+            ...(connection && target
               ? [...new Set([ENGINES[connection.engine].defaultSchema(connection), ...tables.map(({ schema }) => schema)])]
                   .filter(Boolean)
-                  .map((schema) => action(`Diagram relasi ${schema}`, Graph, () => openErd(connection.id, schema)))
+                  .map((schema) => action(`Diagram relasi ${schema}`, Graph, () => openErd(target, schema)))
               : []),
             action("Riwayat query", ClockCounterClockwise, showHistory),
             action("Muat ulang schema", ArrowClockwise, refreshExplorer),
@@ -77,15 +80,15 @@ export function SearchDialog() {
           ]
         : []),
     ];
-  }, [tabs, connections, connection, tables]);
+  }, [tabs, connections, connection, target, tables]);
 
   const objects = useMemo(() => {
-    if (!connection) return [];
+    if (!target) return [];
     return tables.flatMap(({ schema, table }): Item[] => {
       const view = table.kind === "view";
-      const detail = `${schema} · ${connection.name}`;
-      const open = () => openTable(connection.id, schema, table.name, view);
-      const ddl = () => openDdl(connection.id, schema, table.name);
+      const detail = `${schema} · ${place}`;
+      const open = () => openTable(target, schema, table.name, view);
+      const ddl = () => openDdl(target, schema, table.name);
       const base = { key: `${schema} ${table.name}`, open, ddl };
       return [
         { ...base, label: table.name, detail, icon: view ? Eye : Table, kind: view ? "view" : "tabel", bonus: 10 },
@@ -100,7 +103,7 @@ export function SearchDialog() {
         })),
       ];
     });
-  }, [tables, connection]);
+  }, [tables, target, place]);
 
   const found = useMemo(
     () => (query.trim() ? search(query, [...objects, ...actions], LIMIT) : actions.slice(0, LIMIT)),
@@ -177,7 +180,7 @@ export function SearchDialog() {
       </div>
       <div className="actions hints">
         <span role="status">
-          {connection ? (loading ? `Membaca tabel di ${connection.name}…` : `Tabel dari koneksi ${connection.name}`) : "Belum ada koneksi"}
+          {connection ? (loading ? `Membaca tabel di ${place}…` : `Tabel dari koneksi ${place}`) : "Belum ada koneksi"}
           {connection && <Database className="conn" data-env={connection.environment} aria-hidden />}
         </span>
         <span className="gap" />
@@ -191,19 +194,19 @@ export function SearchDialog() {
   );
 }
 
-/** Tabel dari semua schema di satu koneksi. Muncul bertahap begitu tiap schema selesai dibaca. */
-function useTables(connectionId: string | undefined) {
+/** Tabel dari semua schema di satu database. Muncul bertahap begitu tiap schema selesai dibaca. */
+function useTables(target: Target | null) {
   const [state, setState] = useState<{ tables: { schema: string; table: CatalogTable }[]; loading: boolean }>({
     tables: [],
-    loading: !!connectionId,
+    loading: !!target,
   });
   useEffect(() => {
-    const connection = connectionId ? findConnection(connectionId) : undefined;
-    if (!connection) return;
+    const connection = target ? findConnection(target.connectionId) : undefined;
+    if (!connection || !target) return;
     let current = true;
     const refresh = () => {
       if (!current) return;
-      const { catalog, waiting } = openCatalog(connection);
+      const { catalog, waiting } = openCatalog(connection, target.database);
       const { defaultSchema } = catalog;
       const schemas = [...catalog.schemas()].sort((a, b) => Number(b === defaultSchema) - Number(a === defaultSchema));
       const tables = schemas.flatMap((schema) => catalog.tables(schema).map((table) => ({ schema, table })));
@@ -214,6 +217,6 @@ function useTables(connectionId: string | undefined) {
     return () => {
       current = false;
     };
-  }, [connectionId]);
+  }, [target]);
   return state;
 }

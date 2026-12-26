@@ -2,6 +2,7 @@ import {
   ArrowClockwise,
   CaretRight,
   Columns,
+  Cylinder,
   Database,
   Eye,
   FileSql,
@@ -23,6 +24,8 @@ import type { ReactNode } from "react";
 import { openDdl, openErd } from "../objectActions";
 import { openTable } from "../tableActions";
 import { loadNode, newConsole, nodeKey, openDialog, previewTable, refreshExplorer, toggleNode } from "../actions";
+import { databaseName, shownDatabases, toDatabase, type Target } from "../lib/databases";
+import { ENGINES } from "../lib/engines";
 import type { Connection, Relation, TableDetails } from "../lib/types";
 import { useApp } from "../store";
 import { IconButton } from "./IconButton";
@@ -63,8 +66,18 @@ export function Explorer({ width }: { width: number }) {
   );
 }
 
+const targetOf = ([connectionId, database]: string[]): Target => ({ connectionId, database });
+
 function ConnectionNode({ connection }: { connection: Connection }) {
   const path = [connection.id];
+  const { databaseLevel } = ENGINES[connection.engine];
+  // Di PostgreSQL ada tingkat database sebelum schema. Di MySQL keduanya sama.
+  const childOf = (name: string) =>
+    databaseLevel ? (
+      <DatabaseNode key={name} connection={connection} path={[connection.id, toDatabase(connection, name)]} />
+    ) : (
+      <SchemaNode key={name} path={[connection.id, "", name]} />
+    );
   return (
     <Branch
       path={path}
@@ -73,6 +86,7 @@ function ConnectionNode({ connection }: { connection: Connection }) {
       environment={connection.environment}
       extra={
         <>
+          <DatabaseCount connection={connection} />
           {connection.readOnly && (
             <span className="lock" title="Read-only">
               <LockSimple aria-label="Read-only" />
@@ -87,6 +101,39 @@ function ConnectionNode({ connection }: { connection: Connection }) {
         </>
       }
     >
+      <Loaded path={path} empty="Tidak ada database yang bisa dibuka.">
+        {(all: string[]) => {
+          const shown = shownDatabases(connection, all);
+          if (!shown.length) return <div className="row leaf dim">Database yang dipilih tidak ada di server.</div>;
+          return shown.map(childOf);
+        }}
+      </Loaded>
+    </Branch>
+  );
+}
+
+/** Jumlah database yang tampil, sekaligus tombol untuk memilihnya. Muncul setelah daftarnya terbaca. */
+function DatabaseCount({ connection }: { connection: Connection }) {
+  const node = useApp((state) => state.nodes[nodeKey([connection.id])]);
+  if (node?.status !== "ready") return null;
+  const all = node.data as string[];
+  const text = `${shownDatabases(connection, all).length} dari ${all.length}`;
+  return (
+    <button
+      type="button"
+      className="count"
+      title="Pilih database yang tampil"
+      aria-label={`Pilih database ${connection.name}, ${text} tampil`}
+      onClick={() => openDialog({ kind: "databases", connectionId: connection.id })}
+    >
+      {text}
+    </button>
+  );
+}
+
+function DatabaseNode({ connection, path }: { connection: Connection; path: string[] }) {
+  return (
+    <Branch path={path} icon={Cylinder} label={databaseName(connection, path[1])}>
       <Loaded path={path} empty="Tidak ada schema yang bisa dibaca.">
         {(schemas: string[]) => schemas.map((schema) => <SchemaNode key={schema} path={[...path, schema]} />)}
       </Loaded>
@@ -99,13 +146,13 @@ function SchemaNode({ path }: { path: string[] }) {
     <Branch
       path={path}
       icon={FolderSimple}
-      label={path[1]}
+      label={path[2]}
       extra={
         <IconButton
           icon={Graph}
-          label={`Diagram relasi ${path[1]}`}
+          label={`Diagram relasi ${path[2]}`}
           className="hover"
-          onClick={() => openErd(path[0], path[1])}
+          onClick={() => openErd(targetOf(path), path[2])}
         />
       }
     >
@@ -121,32 +168,33 @@ function SchemaNode({ path }: { path: string[] }) {
 }
 
 function RelationNode({ path, relation }: { path: string[]; relation: Relation }) {
-  const [connectionId, schema, name] = path;
+  const [, , schema, name] = path;
+  const target = targetOf(path);
   return (
     <Branch
       path={path}
       icon={relation.kind === "view" ? Eye : Table}
       label={name}
-      onOpen={() => openTable(connectionId, schema, name, relation.kind === "view")}
+      onOpen={() => openTable(target, schema, name, relation.kind === "view")}
       extra={
         <>
           <IconButton
             icon={FileSql}
             label={`Lihat DDL ${name}`}
             className="hover"
-            onClick={() => openDdl(connectionId, schema, name)}
+            onClick={() => openDdl(target, schema, name)}
           />
           <IconButton
             icon={TerminalWindow}
             label={`Lihat isi ${name} di console baru`}
             className="hover"
-            onClick={() => previewTable(connectionId, schema, name)}
+            onClick={() => previewTable(target, schema, name)}
           />
           <IconButton
             icon={Rows}
             label={`Buka data ${name}`}
             className="hover"
-            onClick={() => openTable(connectionId, schema, name, relation.kind === "view")}
+            onClick={() => openTable(target, schema, name, relation.kind === "view")}
           />
         </>
       }
@@ -185,7 +233,7 @@ function RelationNode({ path, relation }: { path: string[]; relation: Relation }
 function Group({ path, count, children }: { path: string[]; count: number; children: ReactNode }) {
   if (!count) return null;
   return (
-    <Branch path={path} icon={FolderSimple} label={path[3]} note={String(count)}>
+    <Branch path={path} icon={FolderSimple} label={path[4]} note={String(count)}>
       {children}
     </Branch>
   );

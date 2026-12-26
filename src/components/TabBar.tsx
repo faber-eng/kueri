@@ -10,9 +10,10 @@ export function iconOf(tab: Tab): Icon {
   return { console: TerminalWindow, ddl: FileSql, erd: Graph }[tab.kind];
 }
 function titleOf(tab: Tab): string {
-  if (tab.kind === "console") return tab.name;
-  if (tab.kind === "erd") return `Diagram relasi ${tab.schema}`;
-  const title = `${tab.schema}.${tab.table}`;
+  const place = tab.database && `${tab.database}: `;
+  if (tab.kind === "console") return place + tab.name;
+  if (tab.kind === "erd") return `${place}Diagram relasi ${tab.schema}`;
+  const title = `${place}${tab.schema}.${tab.table}`;
   if (tab.kind === "ddl") return `DDL ${title}`;
   // Satu tabel bisa terbuka dua kali dengan filter berbeda.
   return tab.applied.where ? `${title}\nWHERE ${tab.applied.where}` : title;

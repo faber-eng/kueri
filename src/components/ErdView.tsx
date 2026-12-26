@@ -116,7 +116,7 @@ function Diagram({ tab, data }: { tab: ErdTab; data: ErdData }) {
                   linked={linked.has(box.key)}
                   targets={lines.filter((line) => line.from === box.key).map((line) => line.to)}
                   onActive={(on) => setActive(on ? box.key : null)}
-                  onOpen={() => openTable(tab.connectionId, box.schema, box.name, false)}
+                  onOpen={() => openTable(tab, box.schema, box.name, false)}
                 />
               ))}
             </div>

@@ -21,6 +21,7 @@ fn connection() -> Connection {
         port: env("KUERI_TEST_PORT", "5432").parse().unwrap(),
         user: env("KUERI_TEST_USER", "postgres"),
         database: env("KUERI_TEST_DB", "postgres"),
+        databases: None,
         ssl_mode: SslMode::Prefer,
         ca_path: None,
         environment: Environment::Lokal,
@@ -929,4 +930,28 @@ async fn import_csv_masuk_semua_atau_tidak_sama_sekali() {
     assert_eq!(count().await, "399004");
     std::fs::remove_file(&path).unwrap();
     run(&session, "DROP TABLE kueri_tes_import", 1).await;
+}
+
+#[tokio::test]
+#[ignore = "butuh server PostgreSQL"]
+async fn database_lain_di_server_yang_sama() {
+    let session = session().await;
+    run(&session, "DROP DATABASE IF EXISTS kueri_tes_lain", 1).await;
+    run(&session, "CREATE DATABASE kueri_tes_lain", 1).await;
+    let names = session.databases().await.unwrap();
+    assert!(names.contains(&connection().database), "{names:?}");
+    assert!(names.contains(&"kueri_tes_lain".to_string()), "{names:?}");
+    // Template tidak ditawarkan.
+    assert!(!names.iter().any(|name| name.starts_with("template")));
+
+    let target = Connection {
+        database: "kueri_tes_lain".into(),
+        ..connection()
+    };
+    let other = connect(&target).await.unwrap();
+    let (_, rows, _) = run(&other, "SELECT current_database()", 1).await;
+    assert_eq!(rows[0][0].as_deref(), Some("kueri_tes_lain"));
+    assert_eq!(other.databases().await.unwrap(), names);
+    drop(other);
+    run(&session, "DROP DATABASE kueri_tes_lain WITH (FORCE)", 1).await;
 }

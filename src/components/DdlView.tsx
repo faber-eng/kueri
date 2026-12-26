@@ -23,7 +23,7 @@ export function DdlView({ tab }: { tab: DdlTab }) {
           <Copy aria-hidden />
           Salin DDL
         </button>
-        <button type="button" disabled={!sql} onClick={() => sql && newConsole(tab.connectionId, sql)}>
+        <button type="button" disabled={!sql} onClick={() => sql && newConsole(tab, sql)}>
           <TerminalWindow aria-hidden />
           Buka di console
         </button>

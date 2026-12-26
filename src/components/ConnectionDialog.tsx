@@ -40,6 +40,7 @@ const EMPTY: Draft = {
   port: "5432",
   user: "",
   database: "",
+  databases: null,
   sslMode: "prefer",
   caPath: null,
   environment: "lokal",

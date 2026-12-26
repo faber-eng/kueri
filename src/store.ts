@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Target } from "./lib/databases";
 import type { Related } from "./lib/related";
 import type { Changes, View } from "./lib/table";
 import type {
@@ -58,6 +59,7 @@ export interface TableTab {
   kind: "table";
   id: string;
   connectionId: string;
+  database: string;
   name: string;
   position: number;
   sessionId: string | null;
@@ -91,6 +93,7 @@ export interface TableTab {
 interface ObjectBase {
   id: string;
   connectionId: string;
+  database: string;
   name: string;
   position: number;
   sessionId: null;
@@ -127,7 +130,8 @@ export type Dialog =
   | { kind: "clearHistory"; connectionId: string | null }
   | { kind: "export"; tabId: string }
   | { kind: "import"; tabId: string }
-  | { kind: "related"; connectionId: string; title: string; items: Related[] }
+  | { kind: "databases"; connectionId: string }
+  | { kind: "related"; target: Target; title: string; items: Related[] }
   | { kind: "search" }
   | { kind: "quit" }
   | null;

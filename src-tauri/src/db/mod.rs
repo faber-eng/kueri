@@ -82,6 +82,14 @@ impl Session {
         }
     }
 
+    /// Database di server ini yang boleh dibuka user. Di MySQL, database dan schema itu hal yang sama.
+    pub async fn databases(&self) -> Result<Vec<String>, AppError> {
+        match &self.driver {
+            Driver::Postgres(session) => session.databases().await,
+            Driver::Mysql(session) => session.schemas().await,
+        }
+    }
+
     pub async fn schemas(&self) -> Result<Vec<String>, AppError> {
         match &self.driver {
             Driver::Postgres(session) => session.schemas().await,

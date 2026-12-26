@@ -6,6 +6,8 @@ interface EngineInfo {
   port: number;
   /** Di MySQL koneksi boleh dibuka tanpa memilih database. */
   databaseRequired: boolean;
+  /** Database berisi schema, dan satu session hanya bisa melihat satu database. */
+  databaseLevel: boolean;
   urlExample: string;
   /** Schema yang dipakai kalau nama tabel ditulis tanpa schema. */
   defaultSchema: (connection: Connection) => string;
@@ -23,6 +25,7 @@ export const ENGINES: Record<Engine, EngineInfo> = {
     label: "PostgreSQL",
     port: 5432,
     databaseRequired: true,
+    databaseLevel: true,
     urlExample: "postgresql://user@host:5432/database",
     defaultSchema: () => "public",
     quote: '"',
@@ -40,6 +43,7 @@ export const ENGINES: Record<Engine, EngineInfo> = {
     label: "MySQL",
     port: 3306,
     databaseRequired: false,
+    databaseLevel: false,
     urlExample: "mysql://user@host:3306/database",
     defaultSchema: (connection) => connection.database,
     quote: "`",

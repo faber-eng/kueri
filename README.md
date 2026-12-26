@@ -64,6 +64,7 @@ src/
   catalog.ts       struktur tabel yang disimpan untuk autocomplete
   lib/table.ts     mencatat perubahan dan membuat SQL-nya
   lib/engines.ts   perbedaan antar database yang perlu diketahui UI
+  lib/databases.ts database mana yang tampil di tiap koneksi
   components/      tampilan
 ```
 

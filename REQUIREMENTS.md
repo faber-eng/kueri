@@ -114,6 +114,12 @@ Prinsip:
 - [x] Import CSV ke tabel, dengan pasangan kolom yang bisa diatur
 - [x] ERD per schema, dengan tata letak otomatis
 
+## v0.4: Beberapa database di satu koneksi
+- [x] Lihat semua database di server yang boleh dibuka user koneksi itu
+- [x] Centang database yang ingin ditampilkan di explorer, dan pilihannya diingat
+- [x] Console, data tabel, DDL, diagram, autocomplete, dan pencarian memakai database yang dipilih
+- [x] Di MySQL, database sama dengan schema, jadi yang dicentang adalah schema-nya
+
 ## Requirement teknis
 
 - **Performa:** UI tetap responsif saat query berjalan. Hasil dikirim bertahap lewat Tauri Channel.
@@ -140,6 +146,7 @@ Prinsip:
 
 ## Keputusan desain
 
+- **Satu session untuk tiap database di PostgreSQL**, karena koneksi PostgreSQL tidak bisa berpindah database. Tab dan node explorer mencatat koneksi dan nama database-nya. Nama kosong berarti database bawaan, supaya ikut berubah kalau koneksinya diedit.
 - **Tauri, bukan Electron:** app lebih kecil dan ringan. Konsekuensinya, backend ditulis di Rust.
 - **Hasil query lewat text protocol:** nilai datang sebagai teks, jadi tidak perlu decode tiap tipe data. Metadata kolom dipakai untuk format tampilan dan menentukan apakah hasil bisa diedit.
 - **SSH tunnel lewat port di 127.0.0.1:** sama seperti `ssh -L`, karena driver MySQL hanya bisa tersambung ke alamat TCP. Tiap session punya tunnel sendiri, jadi menyambung ulang otomatis membuat tunnel baru.

@@ -1,6 +1,7 @@
 import { Copy, FloppyDisk, WarningCircle } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { copyText, openDialog } from "../actions";
+import { placeName } from "../lib/databases";
 import type { AppError } from "../lib/types";
 import { useApp } from "../store";
 import { pendingStatements, submitChanges } from "../tableActions";
@@ -22,7 +23,7 @@ export function SubmitDialog({ tabId }: { tabId: string }) {
     setError(await submitChanges(tabId));
   };
   return (
-    <Modal icon={FloppyDisk} title={`Submit ${statements.length} perubahan ke ${connection.name}`} environment={connection.environment} wide>
+    <Modal icon={FloppyDisk} title={`Submit ${statements.length} perubahan ke ${placeName(connection, table.database)}`} environment={connection.environment} wide>
       <div className="content">
         <p>Semuanya dijalankan dalam satu transaksi. Kalau satu gagal, tidak ada yang tersimpan.</p>
         <pre className="preview" tabIndex={0} aria-label="SQL yang akan dijalankan">

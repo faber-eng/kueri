@@ -1,5 +1,6 @@
 import { forgetCatalog } from "./catalog";
 import * as api from "./lib/api";
+import { choiceAfterEdit, homeDatabase, shownDatabases, toChoice, toDatabase, type Target } from "./lib/databases";
 import { ENGINES, qualifiedName } from "./lib/engines";
 import { historyBlocker, missingWhere, statementAt, type Statement } from "./lib/sql";
 import { formatDuration, formatNumber } from "./lib/format";
@@ -58,7 +59,9 @@ function requireNoTransaction(connectionId: string) {
 
 export async function saveConnection(connection: Connection, secrets: api.Secrets) {
   requireNoTransaction(connection.id);
-  const saved = await api.saveConnection(connection, secrets);
+  const before = findConnection(connection.id);
+  const databases = before ? choiceAfterEdit(before, connection) : null;
+  const saved = await api.saveConnection({ ...connection, databases }, secrets);
   // Session lama masih memakai pengaturan lama, jadi tutup supaya tersambung ulang.
   dropConnectionSessions(saved.id);
   set((state) => ({
@@ -67,12 +70,49 @@ export async function saveConnection(connection: Connection, secrets: api.Secret
       : [...state.connections, saved],
   }));
   if (!connection.id) {
-    newConsole(saved.id);
+    newConsole(homeOf(saved));
     toggleNode([saved.id]);
   } else {
+    // Nama database dari jenis server yang lama tidak berlaku lagi.
+    if (before && before.engine !== saved.engine) moveToDefaultDatabase(saved.id);
     reloadExpanded(saved.id);
   }
   notify(`Koneksi ${saved.name} disimpan.`);
+}
+
+function moveToDefaultDatabase(connectionId: string) {
+  const moved = get().tabs.filter((tab) => tab.connectionId === connectionId && tab.database);
+  for (const tab of moved) {
+    updateTabs(tab.id, tab.kind, { database: "" });
+    saveTab(tab.id);
+  }
+}
+
+/** Simpan database yang dicentang. Tab yang sudah terbuka tidak ditutup. Mengembalikan pesan error. */
+export async function chooseDatabases(connectionId: string, all: string[], chosen: string[]): Promise<string> {
+  const connection = findConnection(connectionId);
+  if (!connection) return "Koneksi ini sudah tidak ada.";
+  let saved: Connection;
+  try {
+    const databases = toChoice(connection, all, chosen);
+    saved = await api.saveConnection({ ...connection, databases }, { password: null, sshSecret: null });
+  } catch (reason) {
+    return api.toAppError(reason).message;
+  }
+  const root = nodeKey([connectionId]);
+  set((state) => ({
+    connections: state.connections.map((item) => (item.id === connectionId ? saved : item)),
+    nodes: { ...state.nodes, [root]: { status: "ready", data: all } },
+    expanded: { ...state.expanded, [root]: true },
+  }));
+  // Yang tidak tampil lagi tidak perlu tetap tersambung.
+  const shown = new Set(shownDatabases(saved, all).map((name) => toDatabase(saved, name)));
+  for (const key of [...explorerSessions.keys()]) {
+    const [id, database] = key.split(SEPARATOR);
+    if (id === connectionId && database && !shown.has(database)) dropExplorerSession({ connectionId, database });
+  }
+  notify(`${chosen.length} database tampil di ${saved.name}.`);
+  return "";
 }
 
 export async function deleteConnection(id: string) {
@@ -101,14 +141,18 @@ function dropConnectionSessions(connectionId: string) {
     if (tab.kind === "table") updateTable(tab.id, { columns: null, rows: null, error: null, total: null });
     else if (tab.kind !== "console") updateTabs(tab.id, tab.kind, { loaded: null });
   }
-  dropExplorerSession(connectionId);
+  for (const key of [...explorerSessions.keys()]) {
+    const [id, database] = key.split(SEPARATOR);
+    if (id === connectionId) dropExplorerSession({ connectionId, database });
+  }
   forgetCatalog(connectionId);
   set((state) => ({ nodes: withoutConnection(state.nodes, connectionId) }));
 }
 
 /* ---------- explorer ---------- */
 
-// Node dikenali dari jalurnya: [koneksi], [koneksi, schema], [koneksi, schema, tabel], [..., grup].
+// Node dikenali dari jalurnya: [koneksi, database, schema, tabel, grup]. Database kosong berarti
+// bawaan koneksinya. Di MySQL isinya selalu kosong, karena di sana database sama dengan schema.
 const SEPARATOR = "\u0000";
 export const nodeKey = (path: string[]) => path.join(SEPARATOR);
 
@@ -116,27 +160,31 @@ function withoutConnection<T>(record: Record<string, T>, connectionId: string): 
   return Object.fromEntries(Object.entries(record).filter(([key]) => key.split(SEPARATOR)[0] !== connectionId));
 }
 
-/** Satu session per koneksi, dipakai bersama oleh explorer dan autocomplete. */
+/** Satu session per database, dipakai bersama oleh explorer dan autocomplete. */
 const explorerSessions = new Map<string, Promise<string>>();
+const targetKey = ({ connectionId, database }: Target) => nodeKey([connectionId, database]);
 
-export function explorerSession(connectionId: string): Promise<string> {
-  let session = explorerSessions.get(connectionId);
+export function explorerSession(target: Target): Promise<string> {
+  const key = targetKey(target);
+  let session = explorerSessions.get(key);
   if (!session) {
-    session = api.openSession(connectionId);
-    explorerSessions.set(connectionId, session);
+    session = api.openSession(target);
+    explorerSessions.set(key, session);
   }
   return session;
 }
 
-export function dropExplorerSession(connectionId: string) {
-  const session = explorerSessions.get(connectionId);
-  explorerSessions.delete(connectionId);
+export function dropExplorerSession(target: Target) {
+  const key = targetKey(target);
+  const session = explorerSessions.get(key);
+  explorerSessions.delete(key);
   session?.then(api.closeSession).catch(() => {});
 }
 
 export async function loadNode(path: string[]) {
-  const [connectionId, schema, table] = path;
-  if (path.length > 3) return; // Grup kolom, key, dan index sudah ikut termuat bersama tabelnya.
+  const [connectionId, database = "", schema, table] = path;
+  const target = { connectionId, database };
+  if (path.length > 4) return; // Grup kolom, key, dan index sudah ikut termuat bersama tabelnya.
   const key = nodeKey(path);
   const loading = { status: "loading" } as const;
   set((state) => ({ nodes: { ...state.nodes, [key]: loading } }));
@@ -144,26 +192,39 @@ export async function loadNode(path: string[]) {
   const finish = (node: { status: "ready"; data: unknown } | { status: "error"; error: AppError }) =>
     set((state) => (state.nodes[key] === loading ? { nodes: { ...state.nodes, [key]: node } } : state));
   try {
-    const session = await explorerSession(connectionId);
+    const session = await explorerSession(target);
     const data = table
       ? await api.tableDetails(session, schema, table)
       : schema
         ? await api.listRelations(session, schema)
-        : await api.listSchemas(session);
+        : path.length === 2
+          ? await api.listSchemas(session)
+          : await api.listDatabases(session);
     finish({ status: "ready", data });
-    // Schema bawaan atau satu-satunya langsung dibuka, supaya daftar tabel terlihat dengan satu klik.
-    if (!schema) {
-      const schemas = data as string[];
-      const connection = findConnection(connectionId);
-      const preferred = connection && ENGINES[connection.engine].defaultSchema(connection);
-      const first = schemas.find((name) => name === preferred) ?? (schemas.length === 1 ? schemas[0] : null);
-      if (first && get().expanded[nodeKey([connectionId, first])] === undefined) toggleNode([connectionId, first]);
-    }
+    if (!schema) openPreferred(path, data as string[]);
   } catch (reason) {
     const error = api.toAppError(reason);
-    if (error.kind !== "database") dropExplorerSession(connectionId);
+    if (error.kind !== "database") dropExplorerSession(target);
     finish({ status: "error", error });
   }
+}
+
+/** Isi bawaan atau satu-satunya langsung dibuka, supaya daftar tabel terlihat dengan satu klik. */
+function openPreferred(path: string[], names: string[]) {
+  const connection = findConnection(path[0]);
+  if (!connection) return;
+  const { databaseLevel, defaultSchema } = ENGINES[connection.engine];
+  const pick = (from: string[], preferred: string) =>
+    from.includes(preferred) ? preferred : from.length === 1 ? from[0] : undefined;
+  let next: string[] | null = null;
+  if (path.length === 1) {
+    const name = pick(shownDatabases(connection, names), connection.database);
+    if (name !== undefined) next = databaseLevel ? [path[0], toDatabase(connection, name)] : [path[0], "", name];
+  } else {
+    const name = pick(names, defaultSchema(connection));
+    if (name !== undefined) next = [...path, name];
+  }
+  if (next && get().expanded[nodeKey(next)] === undefined) toggleNode(next);
 }
 
 export function toggleNode(path: string[]) {
@@ -173,7 +234,7 @@ export function toggleNode(path: string[]) {
   if (!open) return;
   const node = get().nodes[key];
   if (!node || node.status === "error") void loadNode(path);
-  if (path.length === 3 && get().expanded[nodeKey([...path, "kolom"])] === undefined) {
+  if (path.length === 4 && get().expanded[nodeKey([...path, "kolom"])] === undefined) {
     set((state) => ({ expanded: { ...state.expanded, [nodeKey([...path, "kolom"])]: true } }));
   }
 }
@@ -185,16 +246,24 @@ function reloadExpanded(connectionId: string) {
   }
 }
 
-/** Koneksi yang sedang dipakai: dari pilihan di explorer, lalu tab aktif, lalu yang pertama. */
-export function currentConnectionId(): string | null {
+export const homeOf = (connection: Connection): Target => ({
+  connectionId: connection.id,
+  database: homeDatabase(connection),
+});
+
+/** Database yang sedang dipakai: dari pilihan di explorer, lalu tab aktif, lalu koneksi pertama. */
+export function currentTarget(): Target | null {
   const { selected, tabs, activeTab, connections } = get();
-  const picked = selected?.split(SEPARATOR)[0];
-  if (picked && connections.some((connection) => connection.id === picked)) return picked;
-  return tabs.find((tab) => tab.id === activeTab)?.connectionId ?? connections[0]?.id ?? null;
+  const [id, database] = selected?.split(SEPARATOR) ?? [];
+  const picked = connections.find((connection) => connection.id === id);
+  if (picked) return database === undefined ? homeOf(picked) : { connectionId: id, database };
+  const tab = tabs.find((item) => item.id === activeTab);
+  if (tab) return { connectionId: tab.connectionId, database: tab.database };
+  return connections[0] ? homeOf(connections[0]) : null;
 }
 
 export function refreshExplorer() {
-  const id = currentConnectionId();
+  const id = currentTarget()?.connectionId;
   if (!id) return;
   forgetCatalog(id);
   set((state) => ({
@@ -205,6 +274,9 @@ export function refreshExplorer() {
 }
 
 /* ---------- tab console ---------- */
+
+/** Database disebut kalau bukan bawaan, supaya dua tabel bernama sama bisa dibedakan. */
+export const tabName = (name: string, database: string) => (database ? `${name} [${database}]` : name);
 
 const saveTimers = new Map<string, number>();
 export const cursors = new Map<string, number>();
@@ -227,8 +299,8 @@ function saveTab(id: string) {
   saveTimers.delete(id);
   const tab = findConsole(id);
   if (!tab) return;
-  const { connectionId, name, content, position, manual } = tab;
-  api.saveConsole({ id, connectionId, name, content, position, manual }).catch(notifyError);
+  const { connectionId, database, name, content, position, manual } = tab;
+  api.saveConsole({ id, connectionId, database, name, content, position, manual }).catch(notifyError);
 }
 
 /** Simpan semua perubahan yang masih menunggu, misalnya saat window kehilangan fokus. */
@@ -236,8 +308,8 @@ export function flushSaves() {
   for (const id of [...saveTimers.keys()]) saveTab(id);
 }
 
-export function newConsole(connectionId = currentConnectionId(), content = ""): string | null {
-  if (!connectionId) return null;
+export function newConsole(target = currentTarget(), content = ""): string | null {
+  if (!target) return null;
   const { tabs } = get();
   const names = new Set(tabs.map((tab) => tab.name));
   let number = 1;
@@ -245,7 +317,8 @@ export function newConsole(connectionId = currentConnectionId(), content = ""): 
   const tab: ConsoleTab = {
     kind: "console",
     id: crypto.randomUUID(),
-    connectionId,
+    connectionId: target.connectionId,
+    database: target.database,
     name: `console_${number}.sql`,
     content,
     position: Math.max(-1, ...tabs.map((item) => item.position)) + 1,
@@ -275,9 +348,9 @@ export function editTab(id: string, content: string) {
   saveTimers.set(id, window.setTimeout(() => saveTab(id), 300));
 }
 
-export function setTabConnection(id: string, connectionId: string) {
+export function setTabTarget(id: string, { connectionId, database }: Target) {
   dropSession(id);
-  updateConsole(id, { connectionId, run: null, plan: null });
+  updateConsole(id, { connectionId, database, run: null, plan: null });
   saveTab(id);
 }
 
@@ -402,7 +475,7 @@ export async function runStatement(tabId: string, target: Statement, limit = ROW
   let sessionId = tab.sessionId;
   try {
     if (!sessionId) {
-      sessionId = await api.openSession(tab.connectionId);
+      sessionId = await api.openSession(tab);
       if (!isCurrent()) return void api.closeSession(sessionId).catch(() => {});
       updateConsole(tabId, { sessionId });
       if (findConsole(tabId)?.run?.status !== "running") return; // Dibatalkan saat masih menyambung.
@@ -464,7 +537,7 @@ export async function explain(tabId: string, measure?: Statement) {
   let { sessionId } = tab;
   try {
     if (!sessionId) {
-      sessionId = await api.openSession(tab.connectionId);
+      sessionId = await api.openSession(tab);
       if (!isCurrent()) return void api.closeSession(sessionId).catch(() => {});
       updateConsole(tabId, { sessionId });
     }
@@ -512,9 +585,10 @@ export function showHistory() {
   const active = tabs.find((tab) => tab.id === activeTab);
   let id = active?.kind === "console" ? active.id : undefined;
   if (!id) {
-    const connectionId = active?.connectionId ?? currentConnectionId();
-    const console = tabs.find((tab) => tab.kind === "console" && tab.connectionId === connectionId);
-    id = console?.id ?? newConsole(connectionId) ?? undefined;
+    const target = active ?? currentTarget();
+    const consoles = tabs.filter((tab) => tab.kind === "console" && tab.connectionId === target?.connectionId);
+    const console = consoles.find((tab) => tab.database === target?.database) ?? consoles[0];
+    id = console?.id ?? newConsole(target) ?? undefined;
   }
   if (!id) return;
   activateTab(id);
@@ -556,9 +630,9 @@ export async function cancelRun(tabId: string) {
   await api.cancelQuery(tab.sessionId).catch(notifyError);
 }
 
-export function previewTable(connectionId: string, schema: string, table: string) {
-  const connection = findConnection(connectionId);
+export function previewTable(target: Target, schema: string, table: string) {
+  const connection = findConnection(target.connectionId);
   if (!connection) return;
-  const tabId = newConsole(connectionId, `SELECT * FROM ${qualifiedName(connection, schema, table)};`);
+  const tabId = newConsole(target, `SELECT * FROM ${qualifiedName(connection, schema, table)};`);
   if (tabId) runAtCursor(tabId);
 }

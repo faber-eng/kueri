@@ -1,5 +1,6 @@
 import { Play, Warning } from "@phosphor-icons/react";
 import { openDialog, runStatement } from "../actions";
+import { placeName } from "../lib/databases";
 import type { Statement, UnsafeVerb } from "../lib/sql";
 import { ENVIRONMENTS } from "../lib/types";
 import { useApp } from "../store";
@@ -19,7 +20,7 @@ export function ConfirmRunDialog({ tabId, statement, verb }: Props) {
     <Modal icon={Warning} title={`${verb} tanpa WHERE`} environment={connection.environment}>
       <div className="content">
         <p>
-          Semua baris di tabel ini akan {verb === "DELETE" ? "dihapus" : "diubah"} di {connection.name} (
+          Semua baris di tabel ini akan {verb === "DELETE" ? "dihapus" : "diubah"} di {placeName(connection, tab.database)} (
           {ENVIRONMENTS[connection.environment]}).{" "}
           {tab.manual || tab.transaction !== "none"
             ? "Masih bisa di-rollback sebelum commit."
