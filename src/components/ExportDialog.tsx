@@ -93,77 +93,81 @@ function Content({ tab }: { tab: Tab }) {
       <div className="content export">
         <fieldset disabled={working}>
           <legend>Format</legend>
-          <div className="field full">
-            <div className="segments">
-              {FORMATS.map(([value, label]) => (
-                <label key={value}>
-                  <input
-                    type="radio"
-                    name="format"
-                    autoFocus={format === value}
-                    checked={format === value}
-                    onChange={() => setFormat((last.format = value))}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </div>
-          {format === "csv" && (
-            <div className="field wide">
-              <label htmlFor="export-delimiter">Pemisah kolom</label>
-              <select
-                id="export-delimiter"
-                value={delimiter}
-                onChange={(event) => setDelimiter((last.delimiter = event.target.value))}
-              >
-                {DELIMITERS.map(([value, label]) => (
-                  <option key={value} value={value}>
+          <div className="fields">
+            <div className="field full">
+              <div className="segments">
+                {FORMATS.map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="format"
+                      autoFocus={format === value}
+                      checked={format === value}
+                      onChange={() => setFormat((last.format = value))}
+                    />
                     {label}
-                  </option>
+                  </label>
                 ))}
-              </select>
+              </div>
             </div>
-          )}
-          {format === "sql" && tab.kind === "console" && (
-            <div className="field wide">
-              <label htmlFor="export-target">Tabel tujuan</label>
-              <input
-                id="export-target"
-                className="mono"
-                value={target}
-                spellCheck={false}
-                autoComplete="off"
-                aria-invalid={missingTarget}
-                onChange={(event) => setTarget(event.target.value)}
-              />
-              {missingTarget && <small className="error">Isi nama tabel untuk INSERT.</small>}
-            </div>
-          )}
+            {format === "csv" && (
+              <div className="field wide">
+                <label htmlFor="export-delimiter">Pemisah kolom</label>
+                <select
+                  id="export-delimiter"
+                  value={delimiter}
+                  onChange={(event) => setDelimiter((last.delimiter = event.target.value))}
+                >
+                  {DELIMITERS.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {format === "sql" && tab.kind === "console" && (
+              <div className="field wide">
+                <label htmlFor="export-target">Tabel tujuan</label>
+                <input
+                  id="export-target"
+                  className="mono"
+                  value={target}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={missingTarget}
+                  onChange={(event) => setTarget(event.target.value)}
+                />
+                {missingTarget && <small className="error">Isi nama tabel untuk INSERT.</small>}
+              </div>
+            )}
+          </div>
         </fieldset>
         {source.partial && (
           <fieldset disabled={working}>
             <legend>Baris</legend>
-            <div className="field full">
-              <div className="segments">
-                <label>
-                  <input
-                    type="radio"
-                    name="scope"
-                    checked={everything}
-                    disabled={!!source.blocked}
-                    onChange={() => setEverything(true)}
-                  />
-                  {tab.kind === "table" && tab.applied.where ? "Semua yang cocok dengan filter" : "Semua baris"}
-                </label>
-                <label>
-                  <input type="radio" name="scope" checked={!everything} onChange={() => setEverything(false)} />
-                  {shown} baris yang tampil
-                </label>
+            <div className="fields">
+              <div className="field full">
+                <div className="segments">
+                  <label>
+                    <input
+                      type="radio"
+                      name="scope"
+                      checked={everything}
+                      disabled={!!source.blocked}
+                      onChange={() => setEverything(true)}
+                    />
+                    {tab.kind === "table" && tab.applied.where ? "Semua yang cocok dengan filter" : "Semua baris"}
+                  </label>
+                  <label>
+                    <input type="radio" name="scope" checked={!everything} onChange={() => setEverything(false)} />
+                    {shown} baris yang tampil
+                  </label>
+                </div>
+                {(source.blocked || (tab.kind === "console" && everything)) && (
+                  <small>{source.blocked ?? "Query dijalankan ulang untuk mengambil semua barisnya."}</small>
+                )}
               </div>
-              {(source.blocked || (tab.kind === "console" && everything)) && (
-                <small>{source.blocked ?? "Query dijalankan ulang untuk mengambil semua barisnya."}</small>
-              )}
             </div>
           </fieldset>
         )}

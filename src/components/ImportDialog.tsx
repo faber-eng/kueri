@@ -99,97 +99,101 @@ function Content({ tab, columns }: { tab: TableTab; columns: NonNullable<TableTa
       <div className="content import">
         <fieldset disabled={working}>
           <legend>File</legend>
-          <div className="field full file">
-            <button type="button" className="bordered" autoFocus onClick={() => void choose()}>
-              <FolderOpen aria-hidden />
-              {name === null ? "Pilih file CSV" : "Ganti file"}
-            </button>
-            <span className={name === null ? "dim" : "mono"}>{name ?? "Belum ada file yang dipilih."}</span>
+          <div className="fields">
+            <div className="field full file">
+              <button type="button" className="bordered" autoFocus onClick={() => void choose()}>
+                <FolderOpen aria-hidden />
+                {name === null ? "Pilih file CSV" : "Ganti file"}
+              </button>
+              <span className={name === null ? "dim" : "mono"}>{name ?? "Belum ada file yang dipilih."}</span>
+            </div>
+            {name !== null && (
+              <>
+                <div className="field">
+                  <label htmlFor="import-delimiter">Pemisah kolom</label>
+                  <select id="import-delimiter" value={delimiter} onChange={(event) => (setDelimiter(event.target.value), void read(event.target.value))}>
+                    {DELIMITERS.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="import-empty">Sel kosong diisi</label>
+                  <select id="import-empty" value={empty} onChange={(event) => setEmpty(event.target.value as EmptyCell)}>
+                    {EMPTY.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={header}
+                    onChange={(event) => {
+                      setHeader(event.target.checked);
+                      if (preview) setMapping(guessMapping(preview.rows, event.target.checked, columns));
+                    }}
+                  />
+                  Baris pertama berisi nama kolom
+                </label>
+              </>
+            )}
           </div>
-          {name !== null && (
-            <>
-              <div className="field">
-                <label htmlFor="import-delimiter">Pemisah kolom</label>
-                <select id="import-delimiter" value={delimiter} onChange={(event) => (setDelimiter(event.target.value), void read(event.target.value))}>
-                  {DELIMITERS.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="import-empty">Sel kosong diisi</label>
-                <select id="import-empty" value={empty} onChange={(event) => setEmpty(event.target.value as EmptyCell)}>
-                  {EMPTY.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={header}
-                  onChange={(event) => {
-                    setHeader(event.target.checked);
-                    if (preview) setMapping(guessMapping(preview.rows, event.target.checked, columns));
-                  }}
-                />
-                Baris pertama berisi nama kolom
-              </label>
-            </>
-          )}
         </fieldset>
         {preview && (
           <fieldset disabled={working}>
             <legend>Kolom</legend>
-            <table className="full">
-              <thead>
-                <tr>
-                  <th>Di file</th>
-                  <th>Contoh isi</th>
-                  <th>Masuk ke</th>
-                </tr>
-              </thead>
-              <tbody>
-                {names.map((title, index) => (
-                  <tr key={index}>
-                    <td className="mono">{title}</td>
-                    <td className="mono dim">{samples.map((row) => row[index] ?? "(kosong)").join(", ")}</td>
-                    <td>
-                      <select
-                        aria-label={`Tujuan ${title}`}
-                        aria-invalid={doubled.includes(mapping[index])}
-                        value={mapping[index] ?? ""}
-                        onChange={(event) =>
-                          setMapping(mapping.map((item, at) => (at === index ? event.target.value || null : item)))
-                        }
-                      >
-                        <option value="">Lewati</option>
-                        {columns
-                          .filter((column) => !column.generated)
-                          .map((column) => (
-                            <option key={column.name} value={column.name}>
-                              {column.name}
-                            </option>
-                          ))}
-                      </select>
-                    </td>
+            <div className="fields">
+              <table className="full">
+                <thead>
+                  <tr>
+                    <th>Di file</th>
+                    <th>Contoh isi</th>
+                    <th>Masuk ke</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {doubled.length > 0 && (
-              <p className="error full">Satu kolom hanya bisa diisi sekali. Yang dobel: {doubled.join(", ")}.</p>
-            )}
-            {absent.length > 0 && (
-              <p className="note full">
-                <Warning aria-hidden />
-                Wajib diisi tapi belum dipasangkan: {absent.join(", ")}.
-              </p>
-            )}
+                </thead>
+                <tbody>
+                  {names.map((title, index) => (
+                    <tr key={index}>
+                      <td className="mono">{title}</td>
+                      <td className="mono dim">{samples.map((row) => row[index] ?? "(kosong)").join(", ")}</td>
+                      <td>
+                        <select
+                          aria-label={`Tujuan ${title}`}
+                          aria-invalid={doubled.includes(mapping[index])}
+                          value={mapping[index] ?? ""}
+                          onChange={(event) =>
+                            setMapping(mapping.map((item, at) => (at === index ? event.target.value || null : item)))
+                          }
+                        >
+                          <option value="">Lewati</option>
+                          {columns
+                            .filter((column) => !column.generated)
+                            .map((column) => (
+                              <option key={column.name} value={column.name}>
+                                {column.name}
+                              </option>
+                            ))}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {doubled.length > 0 && (
+                <p className="error full">Satu kolom hanya bisa diisi sekali. Yang dobel: {doubled.join(", ")}.</p>
+              )}
+              {absent.length > 0 && (
+                <p className="note full">
+                  <Warning aria-hidden />
+                  Wajib diisi tapi belum dipasangkan: {absent.join(", ")}.
+                </p>
+              )}
+            </div>
           </fieldset>
         )}
         {error && (

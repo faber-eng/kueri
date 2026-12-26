@@ -262,170 +262,178 @@ export function ConnectionDialog({ id }: { id: string | null }) {
         <form className="content" id="connection-form" ref={form} noValidate onSubmit={(event) => void save(event)}>
           <fieldset>
             <legend>Server</legend>
-            <div className="field full">
-              <div className="segments">
-                {(Object.keys(ENGINES) as Engine[]).map((engine) => (
-                  <label key={engine}>
-                    <input
-                      type="radio"
-                      name="engine"
-                      checked={draft.engine === engine}
-                      onChange={() => changeEngine(engine)}
-                    />
-                    {ENGINES[engine].label}
-                  </label>
-                ))}
-              </div>
-            </div>
-            {!id && (
-              <Field id="url" label="Tempel URL koneksi (opsional)" size="full" hint="Isian di bawah terisi otomatis dari URL.">
-                {(props) => (
-                  <input
-                    {...props}
-                    placeholder={ENGINES[draft.engine].urlExample}
-                    onChange={(event) => {
-                      const parsed = parseConnectionUrl(event.target.value);
-                      if (!parsed) return;
-                      const { port, ...fields } = parsed.fields;
-                      change({ ...fields, port: String(port), name: draft.name || (fields.database ?? "") });
-                      if (parsed.password) setPassword(parsed.password);
-                    }}
-                  />
-                )}
-              </Field>
-            )}
-            {text("name", "Nama koneksi", "full", "toko_dev")}
-            {text("host", "Host", "wide", "", draft.ssh ? "Dilihat dari server SSH, bukan dari komputer ini." : undefined)}
-            {text("port", "Port", "narrow")}
-            {text("user", "User", "half")}
-            <Field id="password" label="Password" size="half" hint="Disimpan di Keychain, bukan di file config.">
-              {(props) => (
-                <input
-                  {...props}
-                  type="password"
-                  autoComplete="new-password"
-                  value={password ?? ""}
-                  placeholder={id ? "Tidak diubah" : ""}
-                  onChange={(event) => {
-                    // Mengosongkan lagi isian di koneksi lama berarti batal mengganti password.
-                    setPassword(event.target.value || (id ? null : ""));
-                    attempt.current++;
-                    setStatus(IDLE);
-                  }}
-                />
-              )}
-            </Field>
-            {text("database", ENGINES[draft.engine].databaseRequired ? "Database" : "Database (opsional)", "full")}
-          </fieldset>
-          <fieldset>
-            <legend>Keamanan</legend>
-            <Field id="sslMode" label="Mode SSL" size={verify ? "half" : "full"} hint={SSL_MODES[draft.sslMode]}>
-              {(props) => (
-                <select {...props} value={draft.sslMode} onChange={(event) => change({ sslMode: event.target.value as SslMode })}>
-                  {Object.keys(SSL_MODES).map((mode) => (
-                    <option key={mode}>{mode}</option>
+            <div className="fields">
+              <div className="field full">
+                <div className="segments">
+                  {(Object.keys(ENGINES) as Engine[]).map((engine) => (
+                    <label key={engine}>
+                      <input
+                        type="radio"
+                        name="engine"
+                        checked={draft.engine === engine}
+                        onChange={() => changeEngine(engine)}
+                      />
+                      {ENGINES[engine].label}
+                    </label>
                   ))}
-                </select>
-              )}
-            </Field>
-            {verify && (
-              <Field id="caPath" label="File CA (opsional)" size="half" hint="Kosongkan untuk memakai CA bawaan macOS.">
-                {(props) => (
-                  <input
-                    {...props}
-                    value={draft.caPath ?? ""}
-                    placeholder="~/certs/ca.pem"
-                    onChange={(event) => change({ caPath: event.target.value })}
-                  />
-                )}
-              </Field>
-            )}
-            <label className="check">
-              <input type="checkbox" checked={draft.ssh} onChange={(event) => change({ ssh: event.target.checked })} />
-              Lewat SSH tunnel
-            </label>
-          </fieldset>
-          {draft.ssh && (
-            <fieldset>
-              <legend>SSH tunnel</legend>
-              {text("sshHost", "Host SSH", "wide", "bastion.example.com")}
-              {text("sshPort", "Port SSH", "narrow")}
-              {text("sshUser", "User SSH", "half", "deploy")}
-              <Field id="sshAuth" label="Cara login" size="half">
-                {(props) => (
-                  <select
-                    {...props}
-                    value={draft.sshAuth}
-                    onChange={(event) => {
-                      setSshSecret(null);
-                      change({ sshAuth: event.target.value as SshAuth });
-                    }}
-                  >
-                    {(Object.keys(SSH_AUTHS) as SshAuth[]).map((auth) => (
-                      <option key={auth} value={auth}>
-                        {SSH_AUTHS[auth]}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </Field>
-              {draft.sshAuth === "key" && text("sshKeyPath", "Private key", "half")}
-              {draft.sshAuth === "agent" ? (
-                <p className="field full">Memakai key yang sudah ditambahkan dengan ssh-add.</p>
-              ) : (
-                <Field
-                  id="sshSecret"
-                  label={draft.sshAuth === "key" ? "Passphrase (kalau ada)" : "Password SSH"}
-                  size={draft.sshAuth === "key" ? "half" : "full"}
-                  hint="Disimpan di Keychain."
-                >
+                </div>
+              </div>
+              {!id && (
+                <Field id="url" label="Tempel URL koneksi (opsional)" size="full" hint="Isian di bawah terisi otomatis dari URL.">
                   {(props) => (
                     <input
                       {...props}
-                      type="password"
-                      autoComplete="new-password"
-                      value={sshSecret ?? ""}
-                      placeholder={sshReplaced ? "" : "Tidak diubah"}
+                      placeholder={ENGINES[draft.engine].urlExample}
                       onChange={(event) => {
-                        setSshSecret(event.target.value || null);
-                        attempt.current++;
-                        setStatus(IDLE);
+                        const parsed = parseConnectionUrl(event.target.value);
+                        if (!parsed) return;
+                        const { port, ...fields } = parsed.fields;
+                        change({ ...fields, port: String(port), name: draft.name || (fields.database ?? "") });
+                        if (parsed.password) setPassword(parsed.password);
                       }}
                     />
                   )}
                 </Field>
               )}
+              {text("name", "Nama koneksi", "full", "toko_dev")}
+              {text("host", "Host", "wide", "", draft.ssh ? "Dilihat dari server SSH, bukan dari komputer ini." : undefined)}
+              {text("port", "Port", "narrow")}
+              {text("user", "User", "half")}
+              <Field id="password" label="Password" size="half" hint="Disimpan di Keychain, bukan di file config.">
+                {(props) => (
+                  <input
+                    {...props}
+                    type="password"
+                    autoComplete="new-password"
+                    value={password ?? ""}
+                    placeholder={id ? "Tidak diubah" : ""}
+                    onChange={(event) => {
+                      // Mengosongkan lagi isian di koneksi lama berarti batal mengganti password.
+                      setPassword(event.target.value || (id ? null : ""));
+                      attempt.current++;
+                      setStatus(IDLE);
+                    }}
+                  />
+                )}
+              </Field>
+              {text("database", ENGINES[draft.engine].databaseRequired ? "Database" : "Database (opsional)", "full")}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Keamanan</legend>
+            <div className="fields">
+              <Field id="sslMode" label="Mode SSL" size={verify ? "half" : "full"} hint={SSL_MODES[draft.sslMode]}>
+                {(props) => (
+                  <select {...props} value={draft.sslMode} onChange={(event) => change({ sslMode: event.target.value as SslMode })}>
+                    {Object.keys(SSL_MODES).map((mode) => (
+                      <option key={mode}>{mode}</option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              {verify && (
+                <Field id="caPath" label="File CA (opsional)" size="half" hint="Kosongkan untuk memakai CA bawaan macOS.">
+                  {(props) => (
+                    <input
+                      {...props}
+                      value={draft.caPath ?? ""}
+                      placeholder="~/certs/ca.pem"
+                      onChange={(event) => change({ caPath: event.target.value })}
+                    />
+                  )}
+                </Field>
+              )}
+              <label className="check">
+                <input type="checkbox" checked={draft.ssh} onChange={(event) => change({ ssh: event.target.checked })} />
+                Lewat SSH tunnel
+              </label>
+            </div>
+          </fieldset>
+          {draft.ssh && (
+            <fieldset>
+              <legend>SSH tunnel</legend>
+              <div className="fields">
+                {text("sshHost", "Host SSH", "wide", "bastion.example.com")}
+                {text("sshPort", "Port SSH", "narrow")}
+                {text("sshUser", "User SSH", "half", "deploy")}
+                <Field id="sshAuth" label="Cara login" size="half">
+                  {(props) => (
+                    <select
+                      {...props}
+                      value={draft.sshAuth}
+                      onChange={(event) => {
+                        setSshSecret(null);
+                        change({ sshAuth: event.target.value as SshAuth });
+                      }}
+                    >
+                      {(Object.keys(SSH_AUTHS) as SshAuth[]).map((auth) => (
+                        <option key={auth} value={auth}>
+                          {SSH_AUTHS[auth]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </Field>
+                {draft.sshAuth === "key" && text("sshKeyPath", "Private key", "half")}
+                {draft.sshAuth === "agent" ? (
+                  <p className="field full">Memakai key yang sudah ditambahkan dengan ssh-add.</p>
+                ) : (
+                  <Field
+                    id="sshSecret"
+                    label={draft.sshAuth === "key" ? "Passphrase (kalau ada)" : "Password SSH"}
+                    size={draft.sshAuth === "key" ? "half" : "full"}
+                    hint="Disimpan di Keychain."
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        type="password"
+                        autoComplete="new-password"
+                        value={sshSecret ?? ""}
+                        placeholder={sshReplaced ? "" : "Tidak diubah"}
+                        onChange={(event) => {
+                          setSshSecret(event.target.value || null);
+                          attempt.current++;
+                          setStatus(IDLE);
+                        }}
+                      />
+                    )}
+                  </Field>
+                )}
+              </div>
             </fieldset>
           )}
           <fieldset>
             <legend>Lingkungan</legend>
-            <div className="field full">
-              <div className="segments">
-                {(Object.keys(ENVIRONMENTS) as Environment[]).map((environment) => (
-                  <label key={environment} data-env={environment}>
-                    <input
-                      type="radio"
-                      name="environment"
-                      checked={draft.environment === environment}
-                      onChange={() =>
-                        change({ environment, readOnly: environment === "prod" ? true : draft.readOnly })
-                      }
-                    />
-                    <Database className="conn" aria-hidden />
-                    {ENVIRONMENTS[environment]}
-                  </label>
-                ))}
+            <div className="fields">
+              <div className="field full">
+                <div className="segments">
+                  {(Object.keys(ENVIRONMENTS) as Environment[]).map((environment) => (
+                    <label key={environment} data-env={environment}>
+                      <input
+                        type="radio"
+                        name="environment"
+                        checked={draft.environment === environment}
+                        onChange={() =>
+                          change({ environment, readOnly: environment === "prod" ? true : draft.readOnly })
+                        }
+                      />
+                      <Database className="conn" aria-hidden />
+                      {ENVIRONMENTS[environment]}
+                    </label>
+                  ))}
+                </div>
+                <small>Menentukan warna tombol Jalankan, kursor, tab, dan status bar.</small>
               </div>
-              <small>Menentukan warna tombol Jalankan, kursor, tab, dan status bar.</small>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={draft.readOnly}
+                  onChange={(event) => change({ readOnly: event.target.checked })}
+                />
+                Buka sebagai read-only
+              </label>
             </div>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={draft.readOnly}
-                onChange={(event) => change({ readOnly: event.target.checked })}
-              />
-              Buka sebagai read-only
-            </label>
           </fieldset>
         </form>
       </div>

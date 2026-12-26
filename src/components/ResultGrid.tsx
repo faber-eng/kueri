@@ -156,27 +156,39 @@ export function ResultGrid({ ref, columns, rows, rowCount, onSelectionChange, em
   };
 
 
-  // Cmd+C lewat menu Edit bawaan macOS memicu event copy, bukan keydown. WebKit hanya mengirimnya
-  // saat tidak ada teks terseleksi kalau beforecopy dibatalkan lebih dulu.
+  // Cmd+C lewat menu Edit bawaan macOS memicu event copy, bukan keydown. WebKit mengirimnya ke tempat
+  // kursor teks berada, dan kursor itu tetap tertinggal di editor SQL walaupun fokusnya sudah di grid.
+  // Karena itu event-nya ditangkap di document, lalu dilihat apakah grid ini yang sedang fokus.
   const copyText = useRef(selectedText);
   copyText.current = selectedText;
   useEffect(() => {
-    const element = scroller.current!;
+    const focused = () => document.activeElement === scroller.current;
+    // Tanpa ini, WebKit tidak mengirim event copy saat tidak ada teks terseleksi.
     const allow = (event: Event) => {
-      if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
+      if (focused()) event.preventDefault();
     };
     const copy = (event: ClipboardEvent) => {
-      if (event.target instanceof HTMLTextAreaElement) return;
-      const text = copyText.current();
-      if (text === null) return;
-      event.clipboardData?.setData("text/plain", text);
+      if (!focused()) return;
       event.preventDefault();
+      event.stopPropagation();
+      const text = copyText.current();
+      if (text !== null) event.clipboardData?.setData("text/plain", text);
     };
-    element.addEventListener("beforecopy", allow);
-    element.addEventListener("copy", copy);
+    // Potong dan tempel tidak berlaku di grid, jadi jangan sampai mengubah isi editor.
+    const ignore = (event: ClipboardEvent) => {
+      if (!focused()) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener("beforecopy", allow, true);
+    document.addEventListener("copy", copy, true);
+    document.addEventListener("cut", ignore, true);
+    document.addEventListener("paste", ignore, true);
     return () => {
-      element.removeEventListener("beforecopy", allow);
-      element.removeEventListener("copy", copy);
+      document.removeEventListener("beforecopy", allow, true);
+      document.removeEventListener("copy", copy, true);
+      document.removeEventListener("cut", ignore, true);
+      document.removeEventListener("paste", ignore, true);
     };
   }, []);
 

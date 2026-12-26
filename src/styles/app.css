@@ -898,8 +898,11 @@ dialog button {
   min-height: 30px;
   padding: 0 12px;
 }
+/* Tinggi dialog mengikuti isinya, jadi basis flex harus auto. Dengan flex: 1 (basis 0%),
+   WebKit menghitung isinya setinggi 0 dan dialog jadi gepeng, sedangkan Chrome tidak. */
 dialog .content {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 14px 16px;
   overflow: auto;
 }
@@ -988,7 +991,7 @@ dialog .actions {
   border-top: 1px solid var(--line);
 }
 .connection-dialog {
-  flex: 1;
+  flex: 1 1 auto;
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
   min-height: 0;
@@ -1014,12 +1017,16 @@ dialog .actions {
   background: var(--select);
 }
 fieldset {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 12px;
+  min-width: 0;
   margin: 0 0 18px;
   padding: 0;
   border: 0;
+}
+/* Grid-nya bukan di fieldset: WebKit kadang ikut menghitung legend sebagai isi grid. */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
 }
 fieldset:last-child {
   margin: 0;
