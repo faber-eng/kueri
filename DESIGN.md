@@ -120,6 +120,8 @@ Phosphor, regular, 16px. Satu arti memakai satu ikon di seluruh aplikasi. Tombol
 
 Gelap saja di v0.1, karena mengikuti DataGrip dan dipakai lama di depan editor. Semua warna memakai token supaya tema terang bisa ditambahkan tanpa mengubah komponen.
 
-## Belum diputuskan
+## Ikon aplikasi
 
-- Logo dan ikon aplikasi. Sementara memakai ikon bawaan Tauri.
+Huruf K, dengan kursor editor sebagai batangnya. Kursor dipilih karena di situlah warna koneksi paling sering terlihat, dan di ikon ini selalu `--lokal`. Kotaknya `--raised` dengan garis tepi `#5C6660`, supaya tetap terlihat di Dock yang gelap.
+
+Sumbernya `design/icon.svg`. Setelah diubah, render jadi PNG 1024 × 1024 lalu jalankan `pnpm tauri icon <file.png>`. Hanya file yang disebut di `tauri.conf.json` dan `icon.png` yang disimpan di repo.

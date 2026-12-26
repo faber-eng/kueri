@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Ikon Kueri: kursor editor berwarna koneksi lokal menjadi batang huruf K. Ukuran kotak mengikuti grid ikon macOS. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#2E3330"/>
+  <rect x="105" y="105" width="814" height="814" rx="180" fill="none" stroke="#5C6660" stroke-width="10"/>
+  <rect x="270" y="252" width="110" height="520" fill="#4DB8A8"/>
+  <path d="M612 252 H754 L572 512 L754 772 H612 L430 512 Z" fill="#DCE1DD"/>
+</svg>

@@ -1,6 +1,6 @@
 [package]
 name = "kueri"
-version = "0.1.0"
+version = "0.3.0"
 description = "Database management tool untuk pemakaian pribadi"
 edition = "2024"
 
